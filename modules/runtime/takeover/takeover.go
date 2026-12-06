@@ -144,9 +144,10 @@ func List() []Status {
 		if !s.Installed {
 			// Not installed, the "how it is taken over" sentence describes nothing meaningful
 			// (the file we rewrote is there, the tool is gone). It becomes "what we looked for
-			// and did not find": the criterion uses **this process's PATH** - a user may have
-			// installed it in another shell this process does not see, so say it plainly.
-			s.Detail = i18n.T("{names} is not on PATH — nothing to take over",
+			// and did not find". The lookup is not PATH-only any more (see
+			// confighook.Agent.OnPath: per-user install dirs come after it, because the daemon's
+			// PATH is whatever started it), so the sentence names the binary, not the PATH.
+			s.Detail = i18n.T("{names} was not found on this machine — nothing to take over",
 				i18n.A{"names": strings.Join(a.Bin, "/")})
 		}
 		out = append(out, s)

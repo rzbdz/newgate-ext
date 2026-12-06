@@ -45,6 +45,11 @@ func Agent() *agentapi.Agent {
 		ID:      ID,
 		Bin:     []string{"claude"},
 		Dialect: "anthropic",
+		// Claude Code's native installer keeps a local copy here when it does not use
+		// its release versions dir; the release layout (~/.local/bin/claude as the
+		// symlink) is covered by the shared per-user dirs (lib/installdirs). See
+		// confighook.Agent.ExtraDirs for why "installed" cannot be PATH-only.
+		ExtraDirs: []string{".claude/local"},
 		Slots: []agentapi.Slot{
 			{Name: "fable", Tier: "heavy", EnvVar: "ANTHROPIC_DEFAULT_FABLE_MODEL",
 				Desc: i18n.T("the fable tier (the most expensive); also the marker used to spot a third-party model family falling back automatically", nil)},

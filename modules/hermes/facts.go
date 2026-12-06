@@ -11,10 +11,9 @@ import (
 // facts is the runtime facts this module hands to the kernel (see confighook.AgentFacts).
 //
 // hermes' official installer puts the entry at `~/.local/bin/hermes` (pointing at
-// `$HERMES_HOME/hermes-agent/venv/bin/hermes`). The generic OnPath is still the first
-// criterion; recognizing these two locations too is the same reason as codex recognizing the
-// nvm directory: the daemon's PATH is not the interactive shell's PATH, and `~/.local/bin` is
-// exactly the slot that login scripts often add. Look only at files, start no process: the card
+// `$HERMES_HOME/hermes-agent/venv/bin/hermes`). `~/.local/bin` is one of the shared per-user
+// dirs the generic lookup consults (lib/installdirs), so the only hermes-specific place left
+// here is its venv entry -- see realHermes. Look only at files, start no process: the card
 // state is polled frequently.
 type facts struct{}
 
@@ -46,12 +45,15 @@ func tierFor(name string) string {
 
 // realHermes is the real hermes entry on this machine (skipping our own shim); empty string if
 // none.
+//
+// The generic lookup (Agent().FindReal -> realBin) already walks ~/.local/bin and the other
+// shared per-user dirs (lib/installdirs). What is left here is hermes' **own** layout: its
+// venv entry, which no generic rule can guess.
 func realHermes() string {
 	if p, err := Agent().FindReal(paths.ShimDir()); err == nil {
 		return p
 	}
 	for _, p := range []string{
-		filepath.Join(paths.Home(), ".local", "bin", "hermes"),
 		filepath.Join(Home(), "hermes-agent", "venv", "bin", "hermes"),
 	} {
 		if info, err := os.Stat(p); err == nil && !info.IsDir() && info.Mode()&0o111 != 0 {

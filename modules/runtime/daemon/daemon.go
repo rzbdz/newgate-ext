@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/rzbdz/newgate-ext/lib/httpx"
+	"github.com/rzbdz/newgate-ext/lib/installdirs"
 	"github.com/rzbdz/newgate-ext/modules/config/paths"
 	"github.com/rzbdz/newgate-ext/modules/config/store"
 	"github.com/rzbdz/newgate/lib/i18n"
@@ -370,6 +371,7 @@ func Spawn(port int) (*Info, error) {
 	cmd.Stderr = logf
 	cmd.Stdin = nil
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true} // detach from the terminal
+	cmd.Env = daemonEnv()
 	if err := cmd.Start(); err != nil {
 		return nil, err
 	}
@@ -377,6 +379,44 @@ func Spawn(port int) (*Info, error) {
 		StartedAt: time.Now().Format(time.RFC3339), Exe: exe}
 	_ = cmd.Process.Release()
 	return info, nil
+}
+
+// daemonEnv is the environment the daemon is started with: ours, plus the per-user
+// install dirs at the **end** of PATH.
+//
+// Why it must not be inherited as is: the daemon outlives the shell that started it,
+// and that shell may be a one-off remote command whose PATH is sshd's default
+// (`/etc/environment`, no ~/.local/bin). Everything the daemon later spawns -- a
+// client it launches, `npm install` from the install wizard, `go`/`git` from
+// self-update -- inherits that PATH, so a tool the user installed normally becomes
+// invisible. Measured 2026-12-07: exactly that PATH, and the web console greyed
+// "not installed" on clients sitting in ~/.local/bin.
+//
+// Appended, not prepended: what the environment says still wins, and this only adds
+// places that are already on the machine (existing dirs only, see lib/installdirs).
+// The "is it installed" criterion does not depend on this (it looks at those dirs
+// itself, see confighook.Agent.OnPath); this is for the **children**.
+func daemonEnv() []string {
+	env := os.Environ()
+	dirs := installdirs.UserBinDirs()
+	if len(dirs) == 0 {
+		return env
+	}
+	path := os.Getenv("PATH")
+	joined := strings.Join(dirs, string(os.PathListSeparator))
+	if path == "" {
+		path = joined
+	} else {
+		path += string(os.PathListSeparator) + joined
+	}
+	out := make([]string, 0, len(env)+1)
+	for _, kv := range env {
+		if strings.HasPrefix(kv, "PATH=") {
+			continue // replaced below; a duplicate PATH would be ambiguous
+		}
+		out = append(out, kv)
+	}
+	return append(out, "PATH="+path)
 }
 
 // SpawnHandoff is the core of an nginx-style graceful upgrade: hand the listening socket
@@ -429,7 +469,7 @@ func SpawnHandoff(port int, ln net.Listener) (*Info, error) {
 	cmd.Stdin = nil
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true} // detach from the terminal
 	cmd.ExtraFiles = []*os.File{listenerFile, readyW}    // fd3=socket, fd4=ready
-	cmd.Env = append(os.Environ(),
+	cmd.Env = append(daemonEnv(),
 		"NEWGATE_LISTENER_FD=3", "NEWGATE_READY_FD=4")
 	if err := cmd.Start(); err != nil {
 		return nil, err

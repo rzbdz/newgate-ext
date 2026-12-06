@@ -25,6 +25,10 @@ func Agent() *agentapi.Agent {
 		ID:      ID,
 		Bin:     []string{"opencode"},
 		Dialect: "openai",
-		Notes:   i18n.T("slots are discovered by the config extension module", nil),
+		// opencode's own installer (`https://opencode.ai/install`) puts the binary in
+		// ~/.opencode/bin; npm's global prefix and ~/.local/bin are covered by the
+		// shared per-user dirs (lib/installdirs).
+		ExtraDirs: []string{".opencode/bin"},
+		Notes:     i18n.T("slots are discovered by the config extension module", nil),
 	}
 }

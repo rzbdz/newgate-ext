@@ -1,53 +1,24 @@
 package codex
 
 import (
-	"os"
-	"path/filepath"
-
-	"github.com/rzbdz/newgate-ext/modules/config/paths"
 	agentapi "github.com/rzbdz/newgate-ext/modules/confighook"
 )
 
 // facts are the runtime facts this module hands the kernel (see confighook.AgentFacts).
 //
-// Codex is an npm-managed Node tool. Generic OnPath is still the first
-// test; recognizing nvm's standard version bin directory here is because the daemon's
-// PATH is not the interactive shell's PATH that started it: measured 2026-09-22,
-// the daemon's PATH had no `/root/.nvm/versions/node/v24.13.0/bin`, and codex
-// is exactly `/root/.nvm/versions/node/v24.13.0/bin/codex`. This is not turning OnPath
-// into "guess a file": only the Codex module of this distribution, which knows the npm
-// channel, recognizes this directory, and other clients still go through the kernel's
-// generic test. It does not call `npm prefix -g` or a shell: the card status is polled
-// often, and file probing must be cheap and spawn no external process; the installer
-// still inherits the daemon's PATH and reports honestly when npm is not found.
+// Codex is an npm-managed Node tool, and the daemon's PATH is not the interactive
+// shell's PATH that started it: measured 2026-09-22, the daemon's PATH had no
+// `/root/.nvm/versions/node/v24.13.0/bin`, and codex is exactly there. The nvm
+// directory is **not** special-cased here any more (it was until 2026-12-07): it is
+// one of the shared package-manager layouts, and the generic lookup in
+// confighook.Agent.OnPath consults them too (see lib/installdirs). Keeping a second
+// copy here would be a second answer to "installed", which is exactly how the two
+// used to drift.
 type facts struct{}
 
 var _ agentapi.AgentFacts = facts{}
 
-func (facts) Installed() bool {
-	return Agent().OnPath() || codexOnNVMPath()
-}
-
-func codexOnNVMPath() bool {
-	nvmDir := os.Getenv("NVM_DIR")
-	if nvmDir == "" {
-		nvmDir = filepath.Join(paths.Home(), ".nvm")
-	}
-	matches, err := filepath.Glob(filepath.Join(nvmDir, "versions", "node", "*", "bin", "codex"))
-	if err != nil {
-		return false
-	}
-	for _, path := range matches {
-		if filepath.Clean(filepath.Dir(path)) == filepath.Clean(paths.ShimDir()) {
-			continue
-		}
-		info, err := os.Stat(path)
-		if err == nil && !info.IsDir() && info.Mode()&0o111 != 0 {
-			return true
-		}
-	}
-	return false
-}
+func (facts) Installed() bool { return Agent().OnPath() }
 
 // SlotTier: which tier this slot takes right now -- the user's change if any, else the empty
 // string (the kernel then falls back to the descriptor's default). **No fallback here** --

@@ -1,10 +1,6 @@
 package gemini
 
 import (
-	"os"
-	"path/filepath"
-
-	"github.com/rzbdz/newgate-ext/modules/config/paths"
 	agentapi "github.com/rzbdz/newgate-ext/modules/confighook"
 )
 
@@ -12,37 +8,14 @@ import (
 //
 // Same shape as codex's, and for the same measured reason: gemini-cli is also an npm-managed
 // Node tool, the daemon's PATH is not the interactive shell's PATH that started it, and the
-// standard nvm directory is where its binary actually lives. This is not "guess a file" --
-// only this module of this distribution, which knows the npm channel, recognizes that
-// directory; every other client still goes through the kernel's generic test.
+// standard nvm directory is where its binary actually lives. That directory is one of the
+// shared layouts the generic lookup consults (lib/installdirs), so no second probe lives here
+// (see codex/facts.go for the 2026-12-07 change).
 type facts struct{}
 
 var _ agentapi.AgentFacts = facts{}
 
-func (facts) Installed() bool {
-	return Agent().OnPath() || geminiOnNVMPath()
-}
-
-func geminiOnNVMPath() bool {
-	nvmDir := os.Getenv("NVM_DIR")
-	if nvmDir == "" {
-		nvmDir = filepath.Join(paths.Home(), ".nvm")
-	}
-	matches, err := filepath.Glob(filepath.Join(nvmDir, "versions", "node", "*", "bin", "gemini"))
-	if err != nil {
-		return false
-	}
-	for _, path := range matches {
-		if filepath.Clean(filepath.Dir(path)) == filepath.Clean(paths.ShimDir()) {
-			continue
-		}
-		info, err := os.Stat(path)
-		if err == nil && !info.IsDir() && info.Mode()&0o111 != 0 {
-			return true
-		}
-	}
-	return false
-}
+func (facts) Installed() bool { return Agent().OnPath() }
 
 // SlotTier: which tier this slot takes right now -- the user's change if any, else the empty
 // string (the kernel then falls back to the descriptor's default). "Unchanged means default"

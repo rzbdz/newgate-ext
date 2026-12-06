@@ -1554,7 +1554,7 @@
         "err"
       ]
     },
-    "cannot find {names} in PATH (skipped the shim directory {dir})": {
+    "cannot find {names} (looked on PATH and in the per-user install dirs; skipped the shim directory {dir})": {
       "args": [
         "dir",
         "names"
@@ -5124,7 +5124,7 @@
         "ms"
       ]
     },
-    "{names} is not on PATH — nothing to take over": {
+    "{names} was not found on this machine — nothing to take over": {
       "args": [
         "names"
       ]

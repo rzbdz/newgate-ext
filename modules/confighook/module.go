@@ -242,6 +242,7 @@ func (r *registry) Get(id string) (*Agent, bool) {
 	clone := *agent
 	clone.Bin = append([]string(nil), agent.Bin...)
 	clone.Slots = append([]Slot(nil), agent.Slots...)
+	clone.ExtraDirs = append([]string(nil), agent.ExtraDirs...)
 	// Also is a slice within a slice: without a deep copy, the clone's and the original's Also
 	// point at the same array (Bin / UnsetEnv are already handled this way above, same reason).
 	for i := range clone.Slots {

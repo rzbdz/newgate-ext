@@ -78,8 +78,11 @@ var _ agentapi.AgentFacts = facts{}
 // Installed: does this machine have claude.
 //
 // It goes through the kernel's generic test (look for the name in Bin on PATH,
-// **already skipping our own shim directory**, see confighook.Agent.OnPath),
-// and **need not be written here**: this client has no particular knowledge.
+// **already skipping our own shim directory**, and then the per-user install dirs --
+// see confighook.Agent.OnPath), and **need not be written here**: the shared dirs
+// (~/.local/bin, where Claude Code's installer links `claude`) are known to
+// lib/installdirs, and this client's own extra places are declared on the descriptor
+// (Agent().ExtraDirs).
 func (facts) Installed() bool { return Agent().OnPath() }
 
 // SlotTier: which tier this slot takes right now -- the user's change if any, else the empty

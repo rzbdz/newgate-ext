@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/rzbdz/newgate-ext/lib/installdirs"
 	"github.com/rzbdz/newgate-ext/modules/config/paths"
 	modules "github.com/rzbdz/newgate/component"
 	i18n "github.com/rzbdz/newgate/lib/i18n"
@@ -138,6 +139,19 @@ type Agent struct {
 	// Empty = this client gave no icon (the UI draws its own generic mark, not a blank).
 	Icon  string
 	Slots []Slot
+
+	// ExtraDirs are **this tool's own** install directories, relative to the user's
+	// home, where its installer likes to put the binary besides PATH (opencode's
+	// `~/.opencode/bin`, Claude Code's `~/.local/share/claude/versions/<ver>`).
+	//
+	// Why on the descriptor rather than in the shared lookup: a tool's private directory
+	// is that client's knowledge, and the next one will not share it. The shared
+	// package-manager layouts (~/.local/bin, npm's global prefix, nvm) are known to
+	// lib/installdirs and tried for every client; this field is the per-client half.
+	//
+	// They are consulted **after** PATH (the environment wins), only for "installed"
+	// (OnPath), and only entries that exist and are executable count -- see realBin.
+	ExtraDirs []string
 
 	BaseURLEnv string
 	AuthEnv    string
@@ -316,7 +330,7 @@ func (a *Agent) FindReal(skipDir string) (string, error) {
 	if p := a.realBin(); p != "" {
 		return p, nil
 	}
-	return "", i18n.E("cannot find {names} in PATH (skipped the shim directory {dir})",
+	return "", i18n.E("cannot find {names} (looked on PATH and in the per-user install dirs; skipped the shim directory {dir})",
 		i18n.A{"names": strings.Join(a.Bin, "/"), "dir": skipDir})
 }
 
@@ -335,33 +349,97 @@ func (a *Agent) FindReal(skipDir string) (string, error) {
 // a parameter passed by callers: there is always the same directory to skip, and
 // making each caller pass it only adds the fault of "passed it wrong / forgot to
 // pass it", and the symptom of that fault is exactly this criterion lying again.
+//
+// "On PATH" is the first half, not the whole answer: the question this backs is "is
+// the tool on **this machine**", and the asking process may be the daemon, whose PATH
+// is whatever started it (sshd's default, say) rather than the user's login shell.
+// Measured 2026-12-07: a daemon started from a remote command had exactly
+// /etc/environment in PATH and the web console greyed "not installed" on every client
+// in ~/.local/bin. So after PATH comes the directory list (see realBin).
 func (a *Agent) OnPath() bool { return a.realBin() != "" }
 
-// realBin is the one lookup the two above share.
+// RealBin is this client's real executable path (skipping our own shim), or "" when it
+// is not on this machine.
+//
+// It is the same lookup OnPath answers, with the path kept: the launcher wants the
+// resolved path to exec, and having it come from **one** implementation means
+// "installed" and "what gets launched" cannot disagree.
+func (a *Agent) RealBin() string { return a.realBin() }
+
+// realBin is the one lookup the three above share.
+//
+// Order: PATH first (the environment wins -- a user who put a build on PATH means
+// it), then this client's own ExtraDirs, then the shared package-manager layouts
+// (lib/installdirs). Only entries that are executable files count, and anything that
+// resolves to newgate itself is skipped in every one of those places (see shimSkip).
 func (a *Agent) realBin() string {
-	skipDir := filepath.Clean(paths.ShimDir())
-	skipped := func(dir string) bool { return filepath.Clean(dir) == skipDir }
+	skip := shimSkip()
+	home := paths.Home()
+
+	// Candidate directories, in order, de-duplicated.
+	var dirs []string
+	seen := map[string]bool{}
+	add := func(d string) {
+		if d == "" {
+			return
+		}
+		clean := filepath.Clean(d)
+		if seen[clean] {
+			return
+		}
+		seen[clean] = true
+		dirs = append(dirs, clean)
+	}
+	for _, d := range filepath.SplitList(os.Getenv("PATH")) {
+		add(d)
+	}
+	for _, d := range a.ExtraDirs {
+		if filepath.IsAbs(d) {
+			add(d)
+		} else {
+			add(filepath.Join(home, d))
+		}
+	}
+	for _, d := range installdirs.UserBinDirs() {
+		add(d)
+	}
+
 	for _, name := range a.Bin {
-		for _, dir := range filepath.SplitList(os.Getenv("PATH")) {
-			if dir == "" || skipped(filepath.Clean(dir)) {
+		for _, dir := range dirs {
+			if skip(dir) {
 				continue
 			}
 			path := filepath.Join(dir, name)
 			if !isExec(path) {
 				continue
 			}
-			// One that still points at newgate after resolving the link
-			// does not count either (people copy the shim elsewhere).
-			if real, err := filepath.EvalSymlinks(path); err == nil {
-				if skipped(filepath.Dir(real)) ||
-					strings.HasSuffix(filepath.Base(real), "newgate") {
-					continue
-				}
+			if resolvesToNewgate(path) {
+				continue
 			}
 			return path
 		}
 	}
 	return ""
+}
+
+// shimSkip is the test "this directory is our own shim directory" (or a directory
+// inside it), shared by every place realBin looks.
+func shimSkip() func(string) bool {
+	skipDir := filepath.Clean(paths.ShimDir())
+	return func(dir string) bool {
+		clean := filepath.Clean(dir)
+		return clean == skipDir || strings.HasPrefix(clean, skipDir+string(filepath.Separator))
+	}
+}
+
+// resolvesToNewgate says the file behind a symlink chain is newgate itself (people
+// copy the shim elsewhere), so it is not the real client.
+func resolvesToNewgate(path string) bool {
+	real, err := filepath.EvalSymlinks(path)
+	if err != nil {
+		return false
+	}
+	return shimSkip()(filepath.Dir(real)) || strings.HasSuffix(filepath.Base(real), "newgate")
 }
 
 func isExec(path string) bool {
