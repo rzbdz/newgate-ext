@@ -105,6 +105,34 @@ func TestDaemonEnvIsIdempotentAcrossHandoffs(t *testing.T) {
 	}
 }
 
+// TestDaemonEnvHealsADuplicatedInheritedPath: a daemon handed over from an older
+// binary may carry duplicates already (two handoffs under the old append left them
+// on this machine, 2026-12-07). A handoff is the one moment that can clean them up
+// without dropping the service.
+func TestDaemonEnvHealsADuplicatedInheritedPath(t *testing.T) {
+	root := t.TempDir()
+	home := filepath.Join(root, "home")
+	t.Setenv("HOME", home)
+	sshdPath := filepath.Join(root, "sshd-path")
+	localBin := filepath.Join(home, ".local", "bin")
+	for _, d := range []string{sshdPath, localBin} {
+		if err := os.MkdirAll(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv("NPM_CONFIG_PREFIX", "")
+	t.Setenv("npm_config_prefix", "")
+	t.Setenv("NVM_DIR", filepath.Join(home, "no-such-nvm"))
+
+	sep := string(os.PathListSeparator)
+	inherited := sshdPath + sep + localBin + sep + localBin
+	t.Setenv("PATH", inherited)
+	got := envMap(daemonEnv())["PATH"]
+	if got != sshdPath+sep+localBin {
+		t.Fatalf("PATH = %q, want the duplicate healed to %q", got, sshdPath+sep+localBin)
+	}
+}
+
 func envMap(env []string) map[string]string {
 	out := make(map[string]string, len(env))
 	for _, kv := range env {

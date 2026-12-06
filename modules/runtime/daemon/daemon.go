@@ -402,9 +402,13 @@ func Spawn(port int) (*Info, error) {
 // environment, so an unconditional append would grow PATH by one copy per restart
 // (measured 2026-12-07: two copies after two handoffs). The child's PATH is thus
 // idempotent -- starting the daemon any number of times converges on the same list.
+//
+// The inherited PATH is also **de-duplicated in place** (first occurrence wins, order
+// kept): a daemon handed over from an older binary may already carry the duplicates,
+// and a handoff is the one moment that can heal them without dropping the service.
 func daemonEnv() []string {
 	env := os.Environ()
-	current := os.Getenv("PATH")
+	current := dedupePath(os.Getenv("PATH"))
 	have := make(map[string]bool)
 	for _, d := range filepath.SplitList(current) {
 		if d != "" {
@@ -419,9 +423,6 @@ func daemonEnv() []string {
 		}
 		have[clean] = true
 		add = append(add, clean)
-	}
-	if len(add) == 0 {
-		return env
 	}
 	path := current
 	for _, d := range add {
@@ -439,6 +440,27 @@ func daemonEnv() []string {
 		out = append(out, kv)
 	}
 	return append(out, "PATH="+path)
+}
+
+// dedupePath removes repeated entries from a PATH value, keeping the first
+// occurrence and the original order (what the environment says still wins).
+// Empty entries are dropped: an empty entry means "the current directory", and a
+// daemon should not have its working directory on PATH.
+func dedupePath(path string) string {
+	seen := make(map[string]bool)
+	var out []string
+	for _, d := range filepath.SplitList(path) {
+		if d == "" {
+			continue
+		}
+		clean := filepath.Clean(d)
+		if seen[clean] {
+			continue
+		}
+		seen[clean] = true
+		out = append(out, d)
+	}
+	return strings.Join(out, string(os.PathListSeparator))
 }
 
 // SpawnHandoff is the core of an nginx-style graceful upgrade: hand the listening socket
