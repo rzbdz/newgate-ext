@@ -61,7 +61,74 @@ func UserBinDirs() []string {
 		filepath.Join(home, ".local", "share", "pnpm"),
 	)
 	dirs = append(dirs, nodeVersionBins(home)...)
+	dirs = append(dirs, npmGlobalBin(home, dirs)...)
 	return existing(dirs)
+}
+
+// npmGlobalBin finds npm's global bin dir from **the node it is installed with**.
+//
+// This is the layout that made opencode invisible on this machine (2026-12-07):
+// node is ~/.local/bin/node -> ~/.hermes/node/bin/node, npm's built-in default prefix
+// is the directory *above* node's bin, and `npm i -g` puts executables in <prefix>/bin
+// -- i.e. next to node. No npmrc and no environment variable names it; only the node
+// binary's own location does.
+//
+// It is derived, not assumed: find `node` in PATH or in the per-user dirs already
+// collected, resolve the symlink to where node really lives, and take its directory.
+// A `prefix=` in npmrc (user or node's own etc/npmrc) wins when present.
+func npmGlobalBin(home string, known []string) []string {
+	var out []string
+	nodeDir := findDirWith("node", append(filepath.SplitList(os.Getenv("PATH")), known...))
+	if nodeDir == "" {
+		return nil
+	}
+	real := nodeDir
+	if r, err := filepath.EvalSymlinks(filepath.Join(nodeDir, "node")); err == nil {
+		real = filepath.Dir(r)
+	}
+	if p := npmrcPrefix(filepath.Join(home, ".npmrc")); p != "" {
+		out = append(out, filepath.Join(p, "bin"))
+	}
+	// node's own etc/npmrc, when the install has one (<prefix>/etc/npmrc, where node's
+	// bin is <prefix>/bin).
+	if p := npmrcPrefix(filepath.Join(filepath.Dir(real), "etc", "npmrc")); p != "" {
+		out = append(out, filepath.Join(p, "bin"))
+	}
+	out = append(out, real)
+	return out
+}
+
+// findDirWith returns the first directory in dirs holding an executable `name`.
+func findDirWith(name string, dirs []string) string {
+	for _, d := range dirs {
+		if d == "" {
+			continue
+		}
+		p := filepath.Join(d, name)
+		if info, err := os.Stat(p); err == nil && !info.IsDir() && info.Mode()&0o111 != 0 {
+			return d
+		}
+	}
+	return ""
+}
+
+// npmrcPrefix reads `prefix=` out of an npmrc file (npm's format: key=value lines,
+// `;`/`#` comments). Empty when absent or unreadable -- a missing npmrc is normal.
+func npmrcPrefix(file string) string {
+	b, err := os.ReadFile(file)
+	if err != nil {
+		return ""
+	}
+	for _, line := range strings.Split(string(b), "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" || strings.HasPrefix(line, "#") || strings.HasPrefix(line, ";") {
+			continue
+		}
+		if k, v, ok := strings.Cut(line, "="); ok && strings.TrimSpace(k) == "prefix" {
+			return strings.TrimSpace(v)
+		}
+	}
+	return ""
 }
 
 // nodeVersionBins lists the node version managers' bin dirs (nvm, fnm). Volta has a

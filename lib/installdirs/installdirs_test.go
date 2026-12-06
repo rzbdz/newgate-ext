@@ -17,6 +17,11 @@ func TestOnlyExistingDirsAreReturned(t *testing.T) {
 	t.Setenv("NPM_CONFIG_PREFIX", "")
 	t.Setenv("npm_config_prefix", "")
 	t.Setenv("NVM_DIR", filepath.Join(home, "no-such-nvm"))
+	// Seal PATH: the machine running the test usually has a real node in ~/.local/bin,
+	// and npm's global bin would then be derived from it (see npmGlobalBin) -- that is
+	// correct behaviour, but it defeats "an empty home yields nothing".
+	emptyPath := t.TempDir()
+	t.Setenv("PATH", emptyPath)
 
 	// Nothing installed: an empty home yields nothing, and crucially no error.
 	if got := UserBinDirs(); len(got) != 0 {
@@ -40,6 +45,7 @@ func TestOnlyExistingDirsAreReturned(t *testing.T) {
 func TestNpmPrefixAndNodeVersionsAreIncluded(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
+	t.Setenv("PATH", t.TempDir()) // sealed; the npm prefix below is what we assert on
 
 	prefix := filepath.Join(home, "npm-prefix")
 	nvm := filepath.Join(home, "custom-nvm")
@@ -75,6 +81,7 @@ func TestNpmPrefixAndNodeVersionsAreIncluded(t *testing.T) {
 func TestDuplicatesAreRemoved(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
+	t.Setenv("PATH", t.TempDir()) // sealed; only the paths set up here matter
 	// An npm prefix that is also a node version's bin (the common nvm setup): it must
 	// appear once, not twice.
 	bin := filepath.Join(home, ".nvm", "versions", "node", "v22.1.0", "bin")
@@ -92,4 +99,83 @@ func TestDuplicatesAreRemoved(t *testing.T) {
 	if seen[bin] != 1 {
 		t.Fatalf("%s should appear exactly once, got %d (%v)", bin, seen[bin], UserBinDirs())
 	}
+}
+
+// TestNpmGlobalBinIsDerivedFromNode: the layout that made opencode invisible on this
+// machine (2026-12-07) -- node at <prefix>/bin/node, npm's default prefix being the
+// directory above node's bin, no npmrc and no environment variable naming it. The
+// derivation must follow the node symlink to where node really lives.
+func TestNpmGlobalBinIsDerivedFromNode(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("NPM_CONFIG_PREFIX", "")
+	t.Setenv("npm_config_prefix", "")
+	t.Setenv("NVM_DIR", filepath.Join(home, "no-such-nvm"))
+
+	nodePrefixBin := filepath.Join(home, ".hermes", "node", "bin")
+	localBin := filepath.Join(home, ".local", "bin")
+	for _, d := range []string{nodePrefixBin, localBin} {
+		if err := os.MkdirAll(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	writeExec(t, filepath.Join(nodePrefixBin, "node"))
+	// The user's shell finds node through ~/.local/bin, a symlink into the real prefix.
+	if err := os.Symlink(filepath.Join(nodePrefixBin, "node"), filepath.Join(localBin, "node")); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", localBin)
+
+	got := UserBinDirs()
+	if !contains(got, nodePrefixBin) {
+		t.Fatalf("npm's global bin (next to the real node) should be in the lookup, got %v", got)
+	}
+}
+
+// TestNpmrcPrefixWins: an explicit `prefix=` in ~/.npmrc (npm's own config) is used
+// even when node lives elsewhere.
+func TestNpmrcPrefixWins(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("NPM_CONFIG_PREFIX", "")
+	t.Setenv("npm_config_prefix", "")
+	t.Setenv("NVM_DIR", filepath.Join(home, "no-such-nvm"))
+
+	nodeBin := filepath.Join(home, "somewhere", "bin")
+	custom := filepath.Join(home, "custom-prefix")
+	for _, d := range []string{nodeBin, filepath.Join(custom, "bin")} {
+		if err := os.MkdirAll(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	writeExec(t, filepath.Join(nodeBin, "node"))
+	t.Setenv("PATH", nodeBin)
+	if err := os.WriteFile(filepath.Join(home, ".npmrc"),
+		[]byte("registry=https://example.invalid\nprefix = "+custom+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	got := UserBinDirs()
+	if !contains(got, filepath.Join(custom, "bin")) {
+		t.Fatalf("the npmrc prefix should be honored, got %v", got)
+	}
+}
+
+func writeExec(t *testing.T, path string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte("#!/bin/sh\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func contains(list []string, want string) bool {
+	for _, s := range list {
+		if s == want {
+			return true
+		}
+	}
+	return false
 }
