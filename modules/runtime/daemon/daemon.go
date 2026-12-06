@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
@@ -396,18 +397,39 @@ func Spawn(port int) (*Info, error) {
 // places that are already on the machine (existing dirs only, see lib/installdirs).
 // The "is it installed" criterion does not depend on this (it looks at those dirs
 // itself, see confighook.Agent.OnPath); this is for the **children**.
+//
+// A dir already on PATH is **not appended again**: a graceful handoff reuses our own
+// environment, so an unconditional append would grow PATH by one copy per restart
+// (measured 2026-12-07: two copies after two handoffs). The child's PATH is thus
+// idempotent -- starting the daemon any number of times converges on the same list.
 func daemonEnv() []string {
 	env := os.Environ()
-	dirs := installdirs.UserBinDirs()
-	if len(dirs) == 0 {
+	current := os.Getenv("PATH")
+	have := make(map[string]bool)
+	for _, d := range filepath.SplitList(current) {
+		if d != "" {
+			have[filepath.Clean(d)] = true
+		}
+	}
+	var add []string
+	for _, d := range installdirs.UserBinDirs() {
+		clean := filepath.Clean(d)
+		if have[clean] {
+			continue
+		}
+		have[clean] = true
+		add = append(add, clean)
+	}
+	if len(add) == 0 {
 		return env
 	}
-	path := os.Getenv("PATH")
-	joined := strings.Join(dirs, string(os.PathListSeparator))
-	if path == "" {
-		path = joined
-	} else {
-		path += string(os.PathListSeparator) + joined
+	path := current
+	for _, d := range add {
+		if path == "" {
+			path = d
+			continue
+		}
+		path += string(os.PathListSeparator) + d
 	}
 	out := make([]string, 0, len(env)+1)
 	for _, kv := range env {
