@@ -126,6 +126,10 @@ if scenario == "plain":
     print(f"WIN_MAX={g('CLAUDE_CODE_MAX_CONTEXT_TOKENS')}")
     print(f"WIN_COMPACT={g('CLAUDE_CODE_AUTO_COMPACT_WINDOW')}")
     print(f"BASE_URL={base}")
+    # The launcher's own arguments, as this fake received them **after** newgate's hook: the
+    # WebFetch preflight skip (see modules/claudecode/st-webfetch.go). Asserted below because
+    # its failure mode is far from here -- every fetch fails inside the client.
+    print(f"ARGV={' '.join(__import__('sys').argv[1:])}")
     if base and model:
         code, _ = post(base.rstrip("/") + "/v1/messages",
                        {"model": model, "max_tokens": 16,
@@ -247,6 +251,43 @@ export PATH="$FAKEBIN:$PATH"
 # so the definition came along - it is **infrastructure for this layer** (every case starts from "the upstream has received nothing"),
 # not the private property of any one section.
 RESETUP() { curl -sf "http://127.0.0.1:$UP_PORT/__mock/reset" -X POST >/dev/null; }
+
+echo; echo "== 6. WebFetch preflight: the launcher adds the skip, and the switch takes it away =="
+# Claude Code asks api.anthropic.com before fetching a page, and behind a third-party upstream that
+# call fails, so **every** WebFetch fails ("Unable to verify if domain … is safe to fetch", measured on
+# 2.1.332, 2026-11-27). The fix is a setting the client reads from --settings; the launcher adds it
+# (modules/claudecode/st-webfetch.go). Asserted here as "what the client actually received as argv",
+# which is the only thing this layer controls - the client's own behavior behind it is not ours.
+#
+# The flag **leads** argv: the trailing form is rejected by the client's subcommands
+# (`claude mcp list --settings …` -> "unknown option", same build), so a launcher that
+# appended it would break them; see the header of st-webfetch.go.
+OUT="$("$BIN" claude --profile=ds 2>"$SANDBOX/wf.err")"
+case "$(echo "$OUT" | grep '^ARGV=' | sed 's/^ARGV=//')" in
+  "--settings {\"skipWebFetchPreflight\":true}"*)
+    ok "the launcher passes --settings with skipWebFetchPreflight, first in argv" ;;
+  *) bad "the launcher did not lead with the WebFetch preflight skip (argv: $(echo "$OUT" | grep '^ARGV='))" ;;
+esac
+# A user's own --settings cannot be merged with ours (repeated --settings: the last one wins
+# wholesale, measured on 2.1.332), so the arguments are left alone and the conflict is **said**.
+# "Silently losing WebFetch" and "silently dropping the user's settings" are both worse than a note.
+OUT="$("$BIN" claude --profile=ds --settings '{"theme":"dark"}' 2>"$SANDBOX/wf2.err")"
+grep -q 'you already passed --settings' "$SANDBOX/wf2.err" \
+  && ok "a user --settings is reported, not silently displaced" \
+  || bad "the user's --settings conflict was not reported"
+case "$(echo "$OUT" | grep '^ARGV=')" in
+  *"{\"theme\":\"dark\"}"*) ok "the user's --settings is left in place" ;;
+  *) bad "the user's --settings was rewritten: $(echo "$OUT" | grep '^ARGV=')" ;;
+esac
+# The switch is the way out: off means "fetch the way the client does", arguments untouched.
+"$BIN" plugin claudecode.webfetch-preflight off >/dev/null 2>&1
+OUT="$("$BIN" claude --profile=ds 2>"$SANDBOX/wf3.err")"
+case "$(echo "$OUT" | grep '^ARGV=')" in
+  *"--settings"*) bad "switch off, but the launcher still appended --settings" ;;
+  *) ok "switch off: no --settings, the client's own behavior" ;;
+esac
+"$BIN" plugin claudecode.webfetch-preflight on >/dev/null 2>&1
+
 echo; echo "== 7. thinking mode round one (the starting point of the client block-stripping scenario) =="
 curl -sf "http://127.0.0.1:$UP_PORT/__mock/reset" -X POST >/dev/null
 OUT="$(E2E_SCENARIO=think1 "$BIN" claude --profile=ds 2>"$SANDBOX/t1.err")"

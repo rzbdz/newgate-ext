@@ -3835,6 +3835,18 @@
     "profile {name} failed to parse: {err}": {
       "reviewed": true,
       "text": "档位 {name} 解析失败：{err}"
+    },
+    "WebFetch: skip the Anthropic domain check": {
+      "reviewed": true,
+      "text": "WebFetch：跳过 Anthropic 的域名检查"
+    },
+    "turned off, WebFetch asks api.anthropic.com before fetching a page, as the client does on its own. Behind a third-party upstream that host is usually blocked, and then every WebFetch fails with \"Unable to verify if domain … is safe to fetch\"; where it is reachable, every fetched hostname is sent there": {
+      "reviewed": true,
+      "text": "关掉之后，WebFetch 会在抓取页面前先问 api.anthropic.com，和客户端自己的行为一样。在第三方上游后面那个主机通常是被挡住的，于是每一次 WebFetch 都失败在「Unable to verify if domain … is safe to fetch」；而在它可达的地方，每个被抓取的域名都会被送到那里"
+    },
+    "WebFetch will fail: you already passed --settings, and a second one replaces it instead of merging. Add \"skipWebFetchPreflight\": true to your own --settings, or run `newgate plugin {switch} off`": {
+      "reviewed": true,
+      "text": "WebFetch 会失败：你自己已经传了 --settings，而第二个 --settings 会整份替换而不是合并。请把 \"skipWebFetchPreflight\": true 加进你自己的 --settings，或者执行 `newgate plugin {switch} off`"
     }
   },
   "meta": {

@@ -78,6 +78,9 @@ func Agent() *agentapi.Agent {
 		// rescue it, and leaving headroom is the only way to recover automatically.
 		ContextWindowCap: 512000,
 		AutoCompactCap:   400000,
+		// WebFetch's domain lookup cannot happen behind a third-party upstream (see
+		// st-webfetch.go for the measurement and the reasoning).
+		LaunchArgs: skipPreflight,
 		UnsetEnv: []string{
 			"ANTHROPIC_API_KEY",
 			"ANTHROPIC_MODEL",

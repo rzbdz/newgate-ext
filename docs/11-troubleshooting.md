@@ -233,3 +233,27 @@ Codex 0.155.1 会把工具树放在 `input[]` 的 `additional_tools` 项中，�
 `function`，因为 DeepSeek 对其它 custom 工具返回 400。这两件事不要混为「DeepSeek
 才需要 lift」。看到没有 `tool_result`，先对比 dump 的 client-sent 与 we-sent，确认
 顶层 `tools` 是否出现，再看 `newgate st` 的插件开关和 notes。
+
+## 11. Claude Code 的 WebFetch 报「Unable to verify if domain … is safe to fetch」
+
+**这不是网络问题，也不是上游问题。** Claude Code 抓网页前要先问
+`api.anthropic.com/api/web/domain_info?domain=<host>`「这个域名在不在黑名单里」，
+问不到就**拒绝抓取**。那个主机在客户端里是写死的（实测 2.1.332：它不跟
+`ANTHROPIC_BASE_URL` 走），所以在第三方上游后面它要么被网络挡住，要么可达——而可达
+意味着你抓的每个域名都会被送到 Anthropic。
+
+客户端留了门：设置项 `skipWebFetchPreflight: true` 让它跳过这次查询。newgate 在**启动
+Claude Code 时**追加一段 argv：`--settings '{"skipWebFetchPreflight":true}'`，不改用户
+任何文件（`newgate off claude` 之后什么都不剩）。
+
+排查顺序：
+
+1. `newgate plugin claudecode` 看 `webfetch-preflight` 是不是被关掉了——关掉就等于
+   还原客户端自己的行为（每次抓取都问一次），WebFetch 也就会照常失败；
+2. **你自己传了 `--settings`**：重复的 `--settings` 是**整份替换而不是合并**（实测
+   2.1.332：后一份赢，前一份的键全丢），所以两者不能共存。newgate 不会替你挑，它
+   在 stderr 上明说 `WebFetch will fail: you already passed --settings…`——把
+   `"skipWebFetchPreflight": true` 加进你自己的那份即可；
+3. 用 `newgate claude`（或 argv0 直呼 `claude`）启动才经过这层；`NEWGATE_DISABLE=1`
+   是故意直通、不注入的，那时 WebFetch 回到客户端原样。
+

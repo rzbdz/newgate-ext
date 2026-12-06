@@ -12,7 +12,26 @@ finished release.
 
 ## [Unreleased]
 
-Nothing yet.
+### Added
+
+- **The WebFetch preflight switch.** Every WebFetch failure behind a third-party
+  upstream now has a kill switch: `newgate plugin claudecode.webfetch-preflight off`
+  restores the client's own behavior (asking `api.anthropic.com` before each fetch).
+
+### Fixed
+
+- **Claude Code's WebFetch works again behind a third-party upstream.** The tool asks
+  `api.anthropic.com/api/web/domain_info` before it fetches a page, that host is hardcoded
+  (it ignores `ANTHROPIC_BASE_URL`), and behind this distribution it is either blocked or
+  not where you want your browsing history — so every fetch failed with
+  `Unable to verify if domain … is safe to fetch`. The launcher now appends
+  `--settings '{"skipWebFetchPreflight":true}'` when it starts Claude Code, which makes the
+  client fetch without that lookup (measured on 2.1.332; with the switch on, WebFetch
+  succeeds, with it off the same call fails exactly as before). The flag goes **last** in
+  argv because repeated `--settings` replace rather than merge. If you already pass your
+  own `--settings`, newgate says so instead of silently dropping either one — add
+  `"skipWebFetchPreflight": true` to yours. `newgate off claude` still restores everything:
+  no file is touched, the flag lives for the length of the launch.
 
 ## [0.10.1rc1] - 2026-11-25
 

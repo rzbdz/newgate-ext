@@ -248,6 +248,8 @@ func (r *registry) Get(id string) (*Agent, bool) {
 		clone.Slots[i].Also = append([]string(nil), agent.Slots[i].Also...)
 	}
 	clone.UnsetEnv = append([]string(nil), agent.UnsetEnv...)
+	// LaunchArgs is a function value: a clone shares it, which is right - it is stateless
+	// (it reads config at call time) and the registry has nothing to own about it.
 	return &clone, true
 }
 

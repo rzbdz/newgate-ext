@@ -90,6 +90,19 @@ func Launch(a *agentapi.Agent, facts agentapi.AgentFacts, args []string, o Optio
 		fmt.Fprintf(os.Stderr, "newgate: %s\n", w)
 	}
 	inject["NEWGATE_DEPTH"] = strconv.Itoa(depth + 1)
+
+	// The client's own launch arguments (see Agent.LaunchArgs): asked here, on **this** launch,
+	// because the answer depends on the user's own arguments (does the user already write that
+	// flag?) and on the config as it is right now. A note means it could not do the job - print
+	// it, never swallow it: the failure it prevents is remote from here (see modules/claudecode's
+	// WebFetch preflight) and shows up as a client quirk nobody can trace.
+	if a.LaunchArgs != nil {
+		with, note := a.LaunchArgs(args)
+		args = with
+		if note != "" {
+			fmt.Fprintf(os.Stderr, "newgate: %s\n", note)
+		}
+	}
 	return execReal(a, args, inject)
 }
 

@@ -178,6 +178,25 @@ type Agent struct {
 	// its own window, avoiding injecting a value larger than the window when the window is small.
 	ContextWindowCap int
 	AutoCompactCap   int
+
+	// LaunchArgs is the client's own answer to "what must my command line carry when I am
+	// launched through newgate". nil = nothing; otherwise it is handed **the user's own
+	// arguments** and returns the ones to exec with.
+	//
+	// Why a function rather than a `[]string` (which every other launch cell here is):
+	// the arguments are not a constant, because the client's settings may already be on the
+	// user's command line, and "can I add this without displacing what the user wrote" can
+	// only be answered by reading what the user actually typed. The second return value is a
+	// sentence the launcher prints on stderr when it could not do the job - the same "not
+	// silent" discipline as every other rewrite (an argument quietly not added looks exactly
+	// like a client bug, several layers away).
+	//
+	// The **knowledge stays with the client module**: which flag, what value, and whether a
+	// runtime switch has turned it off are all filled in by the module that owns the client
+	// (see the distribution's modules/claudecode); the kernel only guarantees that a launch
+	// through newgate goes through this hook. Passthrough launches (NEWGATE_DISABLE=1) do
+	// not, deliberately: the user asked for the client as it is.
+	LaunchArgs func(passthrough []string) (args []string, note string)
 }
 
 // AgentFacts are a contributor's **runtime facts** about its own client:

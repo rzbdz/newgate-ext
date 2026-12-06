@@ -17,6 +17,7 @@ import (
 	cliapi "github.com/rzbdz/newgate-ext/modules/cli/extension"
 	confighookapi "github.com/rzbdz/newgate-ext/modules/confighook"
 	gatewayapi "github.com/rzbdz/newgate-ext/modules/gateway"
+	pluginmanagerapi "github.com/rzbdz/newgate-ext/modules/pluginmanager"
 	thinkingapi "github.com/rzbdz/newgate-ext/modules/thinking"
 
 	viewapi "github.com/rzbdz/newgate-ext/lib/view"
@@ -44,6 +45,10 @@ func New() modules.Component {
 			// dashboard there is no terminal UI, and "is naked mode on right now" should
 			// still be visible -- and in that assembly it is the only entry point.
 			modules.Optional(viewapi.Capability),
+			// plugin-manager: the runtime switch for the WebFetch preflight skip
+			// (`claudecode.webfetch-preflight`). A weak dependency -- without it the skip
+			// runs as usual, there is just no switch to turn it off (see st-webfetch.go).
+			modules.Optional(pluginmanagerapi.Capability),
 		},
 		Provides: []modules.Provision{
 			modules.Provide(Capability,
@@ -97,6 +102,18 @@ func New() modules.Component {
 				return err
 			}
 			releases = append(releases, release)
+
+			// Report the WebFetch preflight switch point. Absent plugin-manager (the skeleton
+			// turned it off): the launch hook is still installed, the switch is just not
+			// listed -- pluginmanager.Off answers false for a path with no record, which is
+			// "not off", the same behavior (see st-webfetch.go).
+			if pm, ok := modules.Get(ctx, pluginmanagerapi.Capability); ok {
+				release, err = pm.RegisterSelf("claudecode", Switches())
+				if err != nil {
+					return err
+				}
+				releases = append(releases, release)
+			}
 
 			// The web UI copy (how the classifier is treated right now) registers **first**: it does not
 			// depend on cli and must be there in an assembly with only the dashboard -- once the block below

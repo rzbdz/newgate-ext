@@ -1166,6 +1166,12 @@
     "Verification": {},
     "Version and environment": {},
     "Waiting": {},
+    "WebFetch will fail: you already passed --settings, and a second one replaces it instead of merging. Add \"skipWebFetchPreflight\": true to your own --settings, or run `newgate plugin {switch} off`": {
+      "args": [
+        "switch"
+      ]
+    },
+    "WebFetch: skip the Anthropic domain check": {},
     "What it does": {},
     "What it said": {},
     "When": {},
@@ -4305,6 +4311,7 @@
     "turn it off: newgate nothink off": {},
     "turned off": {},
     "turned off but still in effect": {},
+    "turned off, WebFetch asks api.anthropic.com before fetching a page, as the client does on its own. Behind a third-party upstream that host is usually blocked, and then every WebFetch fails with \"Unable to verify if domain … is safe to fetch\"; where it is reachable, every fetched hostname is sent there": {},
     "turned off, every binding is admitted again and the delisted ones are cleared — the table keeps counting what fails, it just stops steering the chain. Use it when one network wobble has emptied the whole table and you know the upstreams are fine": {},
     "turned on": {},
     "two providers are both named \"{name}\"": {
