@@ -14,6 +14,9 @@ finished release.
 
 ### Added
 
+- **A compact view on the home screen.** The button at the right end of the client tab
+  bar hides every concrete provider/model binding; cards keep the tier names (and
+  latency), so the screen answers "which profile do I use" without the chain.
 - **The WebFetch preflight switch.** Every WebFetch failure behind a third-party
   upstream now has a kill switch: `newgate plugin claudecode.webfetch-preflight off`
   restores the client's own behavior (asking `api.anthropic.com` before each fetch).

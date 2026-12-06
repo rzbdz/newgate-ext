@@ -101,6 +101,8 @@
    * way to swap the chain, see useActions in overview.go).
    */
   let tab = $state<string | undefined>(undefined);
+  /** Compact mode: cards show the tiers only, not the concrete provider/model bindings. */
+  let compact = $state(false);
   const current = $derived<Agent | undefined>(
     agents.find((a) => a.id === tab) ?? agents.find((a) => a.ready) ?? agents[0],
   );
@@ -322,7 +324,8 @@
 <!-- Client tabs. When there are no client modules, agents is **one empty tier** (added by the backend), and it is drawn as usual
      as one tab - it is not decoration, it decides which client the "use it" on the cards says. -->
 {#if agents.length}
-  <div class="agents" role="tablist">
+  <div class="agents">
+    <div class="tabs" role="tablist">
     {#each agents as a (a.id)}
       <button
         class="agent"
@@ -360,6 +363,21 @@
         {/if}
       </button>
     {/each}
+    </div>
+    <button
+      class="tiny ghost iconbtn compact"
+      class:on={compact}
+      title={t("compact mode")}
+      aria-label={t("compact mode")}
+      aria-pressed={compact}
+      onclick={() => (compact = !compact)}
+    >
+      <svg class="dense" viewBox="0 0 16 16" aria-hidden="true">
+        <rect x="2" y="3.6" width="12" height="2" rx="1" />
+        <rect x="2" y="7" width="12" height="2" rx="1" />
+        <rect x="2" y="10.4" width="12" height="2" rx="1" />
+      </svg>
+    </button>
   </div>
 {/if}
 
@@ -479,6 +497,7 @@
             <li class="grp">
               <span class="tname" title={r.tier}>{r.label ?? r.tier}</span>
               <span class="headline">
+                {#if !compact}
                 {#if r.head}
                   <!-- The chain head gets truncated in a narrow card (`minimax/MiniMax-M2.7-hig...`), and it is the most
                        important value in this row - the full name goes into title, visible on hover. -->
@@ -493,6 +512,7 @@
                        (an empty tier must not just show "empty" in the UI, that looks like a loading failure). -->
                   <span class="dim">{t("no steps")}</span>
                   {#if r.note}<span class="dim note" title={r.note}>{r.note}</span>{/if}
+                {/if}
                 {/if}
               </span>
               {#if isProbing(c)}
@@ -515,10 +535,12 @@
               <div class="tier">
                 <span class="tierline">
                   <span class="tname" title={r.tier}>{r.label ?? r.tier}</span>
+                  {#if !compact}
                   {#if r.head}
                     <span class="head mono {toneClass(r.tone)}">{r.head}</span>
                   {:else}
                     <span class="dim">{t("no steps")}</span>
+                  {/if}
                   {/if}
                 </span>
                 <!-- Latency gets its own column, right-aligned: this column is **for comparing vertically** (which tier is fast within a card,
@@ -535,7 +557,7 @@
 
               <!-- The first three stops after the chain head: one size smaller, indented, aligned with the chain head. The chain head is already on the row above,
                    so this starts at the second stop (not saying the chain head again). -->
-              {#if rest(r).length}
+              {#if !compact && rest(r).length}
                 <ol class="steps">
                   {#each rest(r) as s, i (i)}
                     <li>
@@ -566,7 +588,7 @@
                 </ol>
               {/if}
 
-              {#if r.note}
+              {#if r.note && !compact}
                 <p class="dim skip">{r.note}</p>
               {/if}
             </li>
@@ -586,9 +608,27 @@
   .agents {
     display: flex;
     align-items: center;
+    gap: 8px;
+    margin-bottom: 12px;
+  }
+  .tabs {
+    display: flex;
+    align-items: center;
     gap: 4px;
     flex-wrap: wrap;
-    margin-bottom: 12px;
+  }
+  /* The compact toggle sits at the far right of the bar: it changes the cards, not the selected client. */
+  .compact {
+    margin-left: auto;
+    color: var(--dim);
+  }
+  .compact:hover { color: var(--ink); }
+  .compact.on { color: var(--accent); background: var(--panel-2); }
+  /* Three close-set rows = "the cards, with the bindings folded away". */
+  .dense {
+    width: 13px;
+    height: 13px;
+    fill: currentColor;
   }
   .agent {
     display: flex;

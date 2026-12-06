@@ -130,6 +130,7 @@ const en: Record<string, string> = {
   auto: "auto",
   // 首屏卡片上文件路径那一格的悬停提示——它是去配置里编辑这份文件的入口。
   "edit this file": "edit this file",
+  "compact mode": "compact mode",
   "+{n} more on the chain": "+{n} more on the chain",
   // 延迟那个单位。它单独一条而不是拼进数字里：中文写「毫秒」也不该改数字那一格
   // 的排版（那一列是拿来竖着比的）。
@@ -290,6 +291,7 @@ const zhHans: Record<string, string> = {
   "(currently {profile})": "（当前:{profile}）",
   auto: "自动",
   "edit this file": "去编辑这份文件",
+  "compact mode": "简洁模式",
   "+{n} more on the chain": "链上还有 {n} 站",
   ms: "毫秒",
   "by profile": "按档位文件",
