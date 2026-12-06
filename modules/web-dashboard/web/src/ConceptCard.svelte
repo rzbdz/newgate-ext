@@ -27,6 +27,8 @@
     onAction,
     onRowAction,
     onOpenFile,
+    compact,
+    onCompact,
     bare,
   }: {
     concept: Concept;
@@ -75,6 +77,9 @@
      * card actions (they change the disk, so after the re-read every baseline is stale), and here nothing was changed.
      */
     onOpenFile?: (file: string) => void;
+    /** The overview's compact mode; only the overview renderer reads it (see kinds/Overview.svelte). */
+    compact?: boolean;
+    onCompact?: (on: boolean) => void;
     /** When this one is the only thing on that screen, the title and concept ID are not drawn (see that part of the template). */
     bare?: boolean;
   } = $props();
@@ -212,7 +217,7 @@
       <!-- The first-screen card: client tabs + one card per profile. It only has actions on **the card header**
            ("use this one" and "probe the whole card"), none on rows - probing a single binding lives in the health table
            section, see the props notes in kinds/Overview.svelte. -->
-      <Overview data={shown} onAction={(a) => onAction?.(a)} {onOpenFile} />
+      <Overview data={shown} onAction={(a) => onAction?.(a)} {onOpenFile} {compact} {onCompact} />
     {:else if concept.kind === "series"}
       <Series data={shown} />
     {:else if concept.kind === "fingerprints"}

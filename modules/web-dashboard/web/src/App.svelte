@@ -31,6 +31,7 @@
   } from "./api";
   import { setLang, t } from "./i18n";
   import { applyTheme } from "./theme";
+  import { setCompact } from "./api";
   import {
     emptyRoute,
     fileOf,
@@ -85,7 +86,7 @@
    * backend that cannot read the theme table (an old version) must not make the whole UI fail to open: an empty table means "only the factory theme",
    * and the UI renders as usual.
    */
-  let themeDoc = $state<Themes>({ active: "", themes: [] });
+  let themeDoc = $state<Themes>({ active: "", compact: false, themes: [] });
 
   /**
    * Which section, which card, side by side or collapsed, is being viewed now.
@@ -910,7 +911,7 @@
     try {
       themeDoc = await themes();
     } catch {
-      themeDoc = { active: "", themes: [] };
+      themeDoc = { active: "", compact: false, themes: [] };
     }
   }
 
@@ -921,6 +922,20 @@
       // Re-read after switching rather than changing the local copy in place: **which one got saved** is known only to the backend
       // (it may reject, or another tab may have just changed it), and guessing locally would disagree with disk.
       await loadThemes();
+    } catch (e) {
+      error = e instanceof Error ? e.message : String(e);
+    }
+  }
+
+  /**
+   * Turn the overview's compact mode on or off. Same path as pickTheme: write, then re-read,
+   * because which value got saved is known only to the backend - and the effect below then
+   * feeds the re-read value back into the cards. A failed write is shown like any other error.
+   */
+  async function pickCompact(on: boolean) {
+    try {
+      await setCompact(on);
+      themeDoc = await themes();
     } catch (e) {
       error = e instanceof Error ? e.message : String(e);
     }
@@ -1140,6 +1155,8 @@
           onAction={runCardAction}
           onRowAction={runRow}
           onOpenFile={openFile}
+          compact={themeDoc.compact}
+          onCompact={(on) => void pickCompact(on)}
           bare={route.home}
           onToggleSplit={toggleSplit}
         />

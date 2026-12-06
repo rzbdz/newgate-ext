@@ -24,6 +24,8 @@
     onAction,
     onRowAction,
     onOpenFile,
+    compact,
+    onCompact,
     bare,
     onToggleSplit,
   }: {
@@ -48,6 +50,9 @@
     // where to go is decided by the file, and both cards talk about the same file - carrying an id would only tempt the caller
     // to branch on "which half", and that is exactly what this jump must avoid.
     onOpenFile?: (file: string) => void;
+    /** See ConceptCard.compact (the overview's compact mode, a saved preference). */
+    compact?: boolean;
+    onCompact?: (on: boolean) => void;
     /** See ConceptCard.bare (home mode has only this one card on screen). */
     bare?: boolean;
     onToggleSplit: () => void;
@@ -76,6 +81,8 @@
         onAction={(a) => onAction?.(left.id, a)}
         onRowAction={(row, a) => onRowAction?.(left.id, row, a)}
         {onOpenFile}
+        {compact}
+        {onCompact}
         {bare}
       />
     </div>

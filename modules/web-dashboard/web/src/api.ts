@@ -302,6 +302,8 @@ export interface ThemeInfo {
 export interface Themes {
   /** The one in effect right now. **Empty = factory tokens** (not "could not read"). */
   active: string;
+  /** The overview's compact mode (a preference of this UI, saved next to the skin). */
+  compact: boolean;
   themes: ThemeInfo[];
 }
 
@@ -313,11 +315,21 @@ export async function themes(): Promise<Themes> {
 
 /** Switch to another skin. Empty id = back to the factory tokens. */
 export async function setTheme(id: string): Promise<void> {
+  await postThemes({ id });
+}
+
+/** Turn the overview's compact mode on or off (saved next to the skin). */
+export async function setCompact(compact: boolean): Promise<void> {
+  await postThemes({ compact });
+}
+
+/** Both preferences go through the one endpoint; each field omitted is left as it is. */
+async function postThemes(body: { id?: string; compact?: boolean }): Promise<void> {
   const r = await json<{ ok?: boolean; error?: unknown }>(
     await fetch(`${API}/themes`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ id }),
+      body: JSON.stringify(body),
     }),
   );
   if (r.error) throw new Error(errText(r.error));

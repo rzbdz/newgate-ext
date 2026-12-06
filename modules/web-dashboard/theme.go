@@ -31,6 +31,10 @@ type themeState struct {
 	// Theme is the chosen theme ID. Empty = never chosen, the UI uses factory tokens
 	// (app.css's `:root`, which follows the system light/dark on its own).
 	Theme string `json:"theme,omitempty"`
+	// Compact is the overview's compact mode. It lives in state.json (not localStorage)
+	// for the same reason the theme does: it is a **preference of this machine's UI**,
+	// it should survive a browser change, and two tabs must not disagree about it.
+	Compact bool `json:"compact,omitempty"`
 }
 
 // loadThemeState reads this module's section. **Never fails**: missing section or bad JSON
@@ -48,9 +52,26 @@ func loadThemeState() themeState {
 // selectedTheme is the theme ID chosen on this machine (empty = never chosen).
 func selectedTheme() string { return loadThemeState().Theme }
 
-// setSelectedTheme records the chosen theme.
+// setSelectedTheme records the chosen theme, keeping the other preferences of this
+// module (compact mode) as they are: the two are saved independently.
 func setSelectedTheme(id string) error {
-	raw, err := json.Marshal(themeState{Theme: id})
+	s := loadThemeState()
+	s.Theme = id
+	return saveThemeState(s)
+}
+
+// compactMode is the overview's compact-mode switch (see themeState.Compact).
+func compactMode() bool { return loadThemeState().Compact }
+
+// setCompactMode records the compact-mode switch.
+func setCompactMode(on bool) error {
+	s := loadThemeState()
+	s.Compact = on
+	return saveThemeState(s)
+}
+
+func saveThemeState(s themeState) error {
+	raw, err := json.Marshal(s)
 	if err != nil {
 		return err
 	}
@@ -133,6 +154,9 @@ type themeDoc struct {
 	// Active is the effective theme ID. **Empty = factory tokens** (app.css's :root, which
 	// follows the system light/dark) - not a theme module, so it is not in the table below.
 	Active string `json:"active"`
+	// Compact is the overview's compact mode (a preference of this UI, same section as
+	// the theme - see themeState.Compact).
+	Compact bool `json:"compact"`
 	// Themes are the registered themes. Names are translated here (the backend resolves the
 	// language; a front-end second guess would be a second source, see web/src/i18n.ts header).
 	Themes []themeItem `json:"themes"`
@@ -156,7 +180,7 @@ func themeDocOf(r *themeRegistry) themeDoc {
 	if active != "" && !r.has(active) {
 		active = ""
 	}
-	doc := themeDoc{Active: active, Themes: make([]themeItem, 0, 4)}
+	doc := themeDoc{Active: active, Compact: compactMode(), Themes: make([]themeItem, 0, 4)}
 	for _, t := range r.snapshot() {
 		doc.Themes = append(doc.Themes, themeItem{
 			ID: t.ID, Name: t.Name(), Dark: t.Dark, CSS: t.CSS,

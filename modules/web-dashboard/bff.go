@@ -465,6 +465,9 @@ func (h *Handler) setTheme(w http.ResponseWriter, r *http.Request) {
 	}
 	var req struct {
 		ID string `json:"id"`
+		// Compact is optional: omitting it leaves the existing choice alone, so a theme
+		// switch does not silently turn the compact view off.
+		Compact *bool `json:"compact"`
 	}
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<16)).Decode(&req); err != nil {
 		h.writeJSONStatus(w, http.StatusBadRequest, applyResponse{
@@ -479,6 +482,12 @@ func (h *Handler) setTheme(w http.ResponseWriter, r *http.Request) {
 	if err := setSelectedTheme(req.ID); err != nil {
 		h.writeJSONStatus(w, http.StatusInternalServerError, applyResponse{Error: err.Error()})
 		return
+	}
+	if req.Compact != nil {
+		if err := setCompactMode(*req.Compact); err != nil {
+			h.writeJSONStatus(w, http.StatusInternalServerError, applyResponse{Error: err.Error()})
+			return
+		}
 	}
 	h.writeJSONStatus(w, http.StatusOK, applyResponse{OK: true})
 }
