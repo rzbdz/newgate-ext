@@ -23,6 +23,17 @@ finished release.
 
 ### Fixed
 
+- **"Not installed" in the web console now means the tool is really absent.** The
+  check used only the PATH of the process asking, and the daemon inherits whatever
+  shell started it — a remote `newgate start` gives it sshd's default PATH, with none
+  of the per-user dirs. Clients sitting in `~/.local/bin` or npm's global prefix were
+  greyed out while working fine (measured 2026-12-07: claude, opencode). The check now
+  also looks in the standard per-user install dirs (`~/.local/bin`, npm's global
+  prefix — including the one derived from the node install itself, nvm/fnm/volta,
+  bun, pnpm) and in each client's own install dir (`~/.opencode/bin`, `~/.claude/local`);
+  our own shim never counts. The daemon the distribution starts now also carries those
+  dirs in its PATH, so a client, `npm install` or `git` it launches sees the same
+  machine the user does.
 - **Claude Code's WebFetch works again behind a third-party upstream.** The tool asks
   `api.anthropic.com/api/web/domain_info` before it fetches a page, that host is hardcoded
   (it ignores `ANTHROPIC_BASE_URL`), and behind this distribution it is either blocked or
