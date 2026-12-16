@@ -88,6 +88,16 @@ func New() modules.Component {
 				return err
 			}
 			releases = append(releases, release)
+			release, err = config.RegisterStateField("claudecode", WebSearchOverrideKey)
+			if err != nil {
+				return err
+			}
+			releases = append(releases, release)
+			release, err = config.RegisterStateField("claudecode", WebSearchBackendKey)
+			if err != nil {
+				return err
+			}
+			releases = append(releases, release)
 			gateway := modules.MustGet(ctx, gatewayapi.Capability)
 			thinking := modules.MustGet(ctx, thinkingapi.Capability)
 			for _, treatment := range Treatments(thinking) {
@@ -102,6 +112,13 @@ func New() modules.Component {
 				return err
 			}
 			releases = append(releases, release)
+			for _, treatment := range WebSearchTreatments() {
+				release, err = gateway.RegisterRequestHook(treatment)
+				if err != nil {
+					return err
+				}
+				releases = append(releases, release)
+			}
 
 			// Report the WebFetch preflight switch point. Absent plugin-manager (the skeleton
 			// turned it off): the launch hook is still installed, the switch is just not
@@ -125,7 +142,7 @@ func New() modules.Component {
 						In(func() string { return i18n.T("Clients", nil) }).
 						Of(viewapi.FieldClients),
 					func() ([]viewapi.Concept, error) {
-						return []viewapi.Concept{classifierConcept(), slotsConcept()}, nil
+						return []viewapi.Concept{classifierConcept(), webSearchConcept(), slotsConcept()}, nil
 					})
 				if err != nil {
 					return err
@@ -140,6 +157,11 @@ func New() modules.Component {
 				return nil
 			}
 			release, err = cli.RegisterCommand(nakedCommand{})
+			if err != nil {
+				return err
+			}
+			releases = append(releases, release)
+			release, err = cli.RegisterCommand(webSearchCommand{})
 			if err != nil {
 				return err
 			}

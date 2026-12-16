@@ -107,3 +107,50 @@ func TestNakedRunGetsArgsWithoutTheVerb(t *testing.T) {
 		t.Fatal("the error path must not write the config")
 	}
 }
+
+func TestWebSearchCommandWritesConfig(t *testing.T) {
+	testkit.Sandbox(t)
+	if _, err := store.Init(false); err != nil {
+		t.Fatal(err)
+	}
+	cmd := webSearchCommand{}
+	if cmd.Names()[0] != "websearch" {
+		t.Fatalf("Names = %v", cmd.Names())
+	}
+	// override on
+	host := &nakedHost{}
+	if code := cmd.Run(host, []string{"override", "minimax/MiniMax-M3"}); code != 0 {
+		t.Fatalf("override failed (%d): %s", code, host.msg)
+	}
+	got, err := webSearchOverride(store.LoadState())
+	if err != nil || got == nil || got.Provider != "minimax" || got.Model != "MiniMax-M3" {
+		t.Fatalf("override not stored: %+v %v", got, err)
+	}
+	if host.notified == 0 {
+		t.Fatal("setting override did not notify the proxy")
+	}
+	// override off
+	host = &nakedHost{}
+	if code := cmd.Run(host, []string{"override", "off"}); code != 0 {
+		t.Fatalf("override off failed (%d): %s", code, host.msg)
+	}
+	if got, err := webSearchOverride(store.LoadState()); err != nil || got != nil {
+		t.Fatalf("override should be cleared: %+v %v", got, err)
+	}
+	// backend selection
+	host = &nakedHost{}
+	if code := cmd.Run(host, []string{"backend", "google"}); code != 0 {
+		t.Fatalf("backend failed (%d): %s", code, host.msg)
+	}
+	if got := webSearchBackendConfig(store.LoadState()); got != "google" {
+		t.Fatalf("backend = %q, want google", got)
+	}
+	// bad backend rejected without writing
+	host = &nakedHost{}
+	if code := cmd.Run(host, []string{"backend", "nope"}); code != 64 {
+		t.Fatalf("bad backend exit = %d, want 64", code)
+	}
+	if got := webSearchBackendConfig(store.LoadState()); got != "google" {
+		t.Fatalf("bad backend changed config to %q", got)
+	}
+}

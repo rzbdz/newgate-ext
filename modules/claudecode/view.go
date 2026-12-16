@@ -323,3 +323,96 @@ func applySlots(edit json.RawMessage, _ string) (string, error) {
 	}
 	return "", nil
 }
+
+// webSearchConcept is the web UI card for Claude Code WebSearch handling: the override
+// binding (free text, like classifier_override) and the local search backend selector.
+func webSearchConcept() view.Concept {
+	st := store.LoadState()
+	override := ""
+	if o, err := webSearchOverride(st); err == nil && o != nil {
+		override = o.String()
+	}
+	backend := webSearchBackendConfig(st)
+	why := i18n.T("Empty override = newgate answers WebSearch locally via the search backend (default: Bing RSS, no key). "+
+		"A provider/model override passes Claude Code's WebSearch side-query straight to that model unchanged "+
+		"(it must implement Anthropic web_search_20250305, e.g. minimax/MiniMax-M3).", nil)
+	if _, err := webSearchOverride(st); err != nil {
+		why = i18n.T("websearch_override is not valid: {err}", i18n.A{"err": err})
+	}
+	items := []clToggle{
+		{
+			ID: "websearch_override", Label: i18n.T("WebSearch override", nil), Kind: "text",
+			Value: override, Why: why,
+		},
+		{
+			ID: "websearch_backend", Label: i18n.T("WebSearch backend", nil), Kind: "select",
+			Value: backend, Options: backendNames(),
+			Why: i18n.T("Search provider used when no override is set. google/serper/tavily/brave need the matching NEWGATE_WEBSEARCH_*_KEY environment variable.", nil),
+		},
+	}
+	return view.Concept{
+		ID: "claudecode.websearch", Kind: view.KindToggles,
+		Title:  i18n.T("Claude Code WebSearch", nil),
+		Data:   clData{File: "state.json", Items: items},
+		Apply:  applyWebSearch,
+		Locked: lockReason(),
+	}
+}
+
+func applyWebSearch(edit json.RawMessage, _ string) (string, error) {
+	var patch map[string]string
+	if err := json.Unmarshal(edit, &patch); err != nil {
+		return "", i18n.Ef(err, "the WebSearch settings in this request are not readable: {err}", i18n.A{"err": err})
+	}
+	s := store.LoadState()
+	if s.ModuleConfig == nil {
+		s.ModuleConfig = map[string][]byte{}
+	}
+	changed := false
+	if v, ok := patch["websearch_override"]; ok {
+		v = strings.TrimSpace(v)
+		if v == "" {
+			delete(s.ModuleConfig, WebSearchOverrideKey)
+		} else {
+			b, err := domain.ParseBindingString(v)
+			if err != nil {
+				return "", err
+			}
+			if b.IsRef() {
+				return "", i18n.E("websearch override needs provider/model, not a @ref", nil)
+			}
+			raw, err := json.Marshal(b)
+			if err != nil {
+				return "", err
+			}
+			s.ModuleConfig[WebSearchOverrideKey] = raw
+		}
+		changed = true
+	}
+	if v, ok := patch["websearch_backend"]; ok {
+		v = strings.ToLower(strings.TrimSpace(v))
+		valid := v == ""
+		for _, n := range backendNames() {
+			if n == v {
+				valid = true
+			}
+		}
+		if !valid {
+			return "", i18n.E("unknown websearch backend {name} (supported: {list})",
+				i18n.A{"name": v, "list": strings.Join(backendNames(), ", ")})
+		}
+		if v == "" || v == defaultWebSearchBackend {
+			delete(s.ModuleConfig, WebSearchBackendKey)
+		} else {
+			raw, _ := json.Marshal(v)
+			s.ModuleConfig[WebSearchBackendKey] = raw
+		}
+		changed = true
+	}
+	if changed {
+		if err := store.SaveState(s); err != nil {
+			return "", err
+		}
+	}
+	return "", nil
+}

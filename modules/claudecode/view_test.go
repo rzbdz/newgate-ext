@@ -252,3 +252,44 @@ func TestTheNakedSwitchActuallyWrites(t *testing.T) {
 		t.Error("an unrecognized naked mode should error")
 	}
 }
+
+func TestWebSearchCardReadsAndWrites(t *testing.T) {
+	testkit.Sandbox(t)
+	st := store.LoadState()
+	st.ModuleConfig = map[string][]byte{}
+	if err := store.SaveState(st); err != nil {
+		t.Fatal(err)
+	}
+	c := webSearchConcept()
+	if c.ID != "claudecode.websearch" || c.Apply == nil {
+		t.Fatalf("unexpected concept: %+v", c)
+	}
+	data, ok := c.Data.(clData)
+	if !ok || len(data.Items) != 2 {
+		t.Fatalf("items = %#v", c.Data)
+	}
+	body, _ := json.Marshal(map[string]string{"websearch_override": "minimax/MiniMax-M3", "websearch_backend": "brave"})
+	if _, err := c.Apply(body, ""); err != nil {
+		t.Fatalf("apply failed: %v", err)
+	}
+	st = store.LoadState()
+	o, err := webSearchOverride(st)
+	if err != nil || o == nil || o.String() != "minimax/MiniMax-M3" {
+		t.Fatalf("override = %v err=%v", o, err)
+	}
+	if got := webSearchBackendConfig(st); got != "brave" {
+		t.Fatalf("backend = %q", got)
+	}
+	// clearing returns to defaults
+	body, _ = json.Marshal(map[string]string{"websearch_override": "", "websearch_backend": "bing"})
+	if _, err := c.Apply(body, ""); err != nil {
+		t.Fatal(err)
+	}
+	st = store.LoadState()
+	if o, _ := webSearchOverride(st); o != nil {
+		t.Fatalf("override not cleared: %v", o)
+	}
+	if got := webSearchBackendConfig(st); got != "bing" {
+		t.Fatalf("backend = %q, want bing default", got)
+	}
+}

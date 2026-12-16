@@ -96,3 +96,40 @@ func TestShortCircuitEchoesTheProfile(t *testing.T) {
 		t.Errorf("the short-circuiter claimed the request yet the upstream was hit %d times", upstreamHits)
 	}
 }
+
+type typedNakedFixture struct{ nakedFixture }
+
+func (typedNakedFixture) Name() string { return "typed-naked-fixture" }
+func (typedNakedFixture) RespondTyped([]byte, *special.Request, *domain.State) ([]byte, string, bool) {
+	return []byte("event: message_start\ndata: {}\n\n"), "text/event-stream", true
+}
+
+// TestShortCircuitHonoursTypedContentType: a Responder that implements TypedResponder can
+// answer a streaming request with an SSE body; the hot path must not force application/json
+// on it (the plugin owns the protocol-level response shape, see special.TypedResponder).
+func TestShortCircuitHonoursTypedContentType(t *testing.T) {
+	restore := special.InstallDefault(special.NewRegistry())
+	defer restore()
+	special.Register(typedNakedFixture{})
+
+	srv := newTestServer()
+	front := httptest.NewServer(http.HandlerFunc(srv.handleProxy))
+	defer front.Close()
+
+	resp, err := http.Post(front.URL+"/a/claude/v1/messages", "application/json",
+		strings.NewReader(`{"model":"newgate/normal","stream":true,"messages":[{"role":"user","content":"hi"}]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	got, _ := ioutil.ReadAll(resp.Body)
+	if resp.StatusCode != 200 || string(got) != "event: message_start\ndata: {}\n\n" {
+		t.Fatalf("body = %d %q", resp.StatusCode, got)
+	}
+	if ct := resp.Header.Get("Content-Type"); ct != "text/event-stream" {
+		t.Errorf("Content-Type = %q, want text/event-stream", ct)
+	}
+	if route := resp.Header.Get("X-Newgate-Route"); route != "naked:typed-naked-fixture" {
+		t.Errorf("X-Newgate-Route = %q", route)
+	}
+}

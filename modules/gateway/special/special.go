@@ -142,6 +142,23 @@ type Responder interface {
 	Respond(body []byte, request *Request, state *domain.State) (result []byte, ok bool)
 }
 
+// TypedResponder is Responder's optional partner: it answers the same question but also
+// names the HTTP Content-Type of the short-circuit body.
+//
+// Why this exists: a short-circuit response is normally a protocol-level JSON message
+// (Content-Type application/json). A plugin that answers a *streaming* Messages request
+// with an Anthropic SSE stream (for example a locally produced server-side web search
+// result) must be able to say `text/event-stream`, otherwise the client parses the SSE
+// body as JSON, fails, and retries with stream=false -- a second round trip that also
+// repeats the plugin's work. Returning the content type from the same verdict keeps the
+// hot path free of plugin-specific knowledge ("is this plugin streaming?") and keeps the
+// body + header decision in one place.
+//
+// A plugin implementing only Responder is treated exactly as before: application/json.
+type TypedResponder interface {
+	RespondTyped(body []byte, request *Request, state *domain.State) (result []byte, contentType string, ok bool)
+}
+
 // NoteProvider is a short-circuit plugin's optional partner: write one human-readable line
 // for every shot it answers on the upstream's behalf. The hot path writes it verbatim into the
 // log line, so **who short-circuited and why** is always visible in the log (where "not
@@ -519,30 +536,44 @@ func ListModels(agent, profile string, state *domain.State) ([]string, string, b
 // Respond asks the short-circuit plugins in registration order; the first able to answer on
 // the upstream's behalf wins. Returns (response body, winning plugin name, ok).
 func Respond(body []byte, request *Request, state *domain.State) ([]byte, string, bool) {
+	out, plugin, _, matched := RespondTyped(body, request, state)
+	return out, plugin, matched
+}
+
+// RespondTyped is Respond plus the winning responder's Content-Type (empty means the caller
+// should use application/json, the default for a Responder that does not implement
+// TypedResponder).
+func RespondTyped(body []byte, request *Request, state *domain.State) ([]byte, string, string, bool) {
 	if state == nil || !gatewaystate.SpecialEnabled(state) {
-		return nil, "", false
+		return nil, "", "", false
 	}
 	for _, p := range Plugins() {
 		if gatewaystate.PluginOff(state, p.Name()) {
 			continue
 		}
-		responder, is := p.(Responder)
-		if !is {
+		typed, isTyped := p.(TypedResponder)
+		responder, isPlain := p.(Responder)
+		if !isTyped && !isPlain {
 			continue
 		}
 		var out []byte
+		var contentType string
 		var matched bool
 		func() {
 			// fail-open: a plugin panic counts as it never ran. A short-circuiter decides for
 			// the user, and one bad plugin must never take away the whole chain's answer.
 			defer func() { _ = recover() }()
+			if isTyped {
+				out, contentType, matched = typed.RespondTyped(body, request, state)
+				return
+			}
 			out, matched = responder.Respond(body, request, state)
 		}()
 		if matched {
-			return out, p.Name(), true
+			return out, p.Name(), contentType, true
 		}
 	}
-	return nil, "", false
+	return nil, "", "", false
 }
 
 // RespondNote asks the short-circuit plugin that just took effect "what does this shot mean",

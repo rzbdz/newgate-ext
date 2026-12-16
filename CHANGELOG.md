@@ -14,6 +14,20 @@ finished release.
 
 ### Added
 
+- **Claude Code WebSearch works through every upstream.** Claude Code runs WebSearch as a
+  separate `/v1/messages` request whose only tool is the Anthropic server tool
+  `web_search_20250305`; most third-party upstreams ignore it and answer plain text, so
+  WebSearch silently produced no real results. newgate now recognises that side-query (the
+  main-agent request is never touched) and handles it two ways: by default it answers
+  locally through a pluggable search backend (Bing RSS, no API key; `newgate websearch
+  backend google|serper|tavily|brave` selects a keyed provider via `NEWGATE_WEBSEARCH_*_KEY`),
+  returning the canonical Anthropic result blocks so Claude Code renders the links; or, with
+  `newgate websearch override provider/model` (e.g. `minimax/MiniMax-M3`, which implements
+  `web_search_20250305` natively), it passes the side-query through unchanged to that
+  binding, ahead of any profile. `allowed_domains`/`blocked_domains` are honoured, failures
+  degrade to a readable "unavailable" result instead of an error, and the switch
+  `claudecode.websearch-local` plus `newgate st off claude-websearch` turn it off. Also
+  configurable on the Claude Code card in the web UI and shown by `newgate status`.
 - **A compact view on the home screen.** The button at the right end of the client tab
   bar hides every concrete provider/model binding; cards keep the tier names (and
   latency), so the screen answers "which profile do I use" without the chain.

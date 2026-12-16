@@ -70,7 +70,7 @@ const SkipWebFetchPreflight = "skipWebFetchPreflight"
 
 // Switches is this module's switch point list, for module.go to register.
 func Switches() []pluginmanager.Switch {
-	return []pluginmanager.Switch{
+	out := []pluginmanager.Switch{
 		{
 			Path:  SwitchWebFetchPreflight,
 			Title: i18n.T("WebFetch: skip the Anthropic domain check", nil),
@@ -83,6 +83,7 @@ func Switches() []pluginmanager.Switch {
 			Default: true,
 		},
 	}
+	return append(out, webSearchSwitches()...)
 }
 
 // skipPreflight is the launch-argument hook (see agentapi.Agent.LaunchArgs).

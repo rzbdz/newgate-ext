@@ -1058,9 +1058,9 @@ func (s *Server) handleProxy(w http.ResponseWriter, r *http.Request) {
 	// short-circuits the Bash classifier into an approval. Asked before building the chain: a
 	// successful short-circuit means there is no "chain" at all. The hot path knows no concrete
 	// plugin; it only executes the verdict and leaves the trail.
-	if resp, pluginName, short := special.Respond(body, req, st); short {
+	if resp, pluginName, contentType, short := special.RespondTyped(body, req, st); short {
 		s.writeShortCircuit(w, r, reqID, pluginName, resp,
-			special.RespondNote(pluginName, st), active)
+			special.RespondNote(pluginName, st), active, contentType)
 		return
 	}
 
@@ -2379,13 +2379,16 @@ func writeJSON(w http.ResponseWriter, code int, v interface{}) {
 // short-circuit simply never goes through a chain. After the echo, `n/a` is left only for
 // assembly with "not even a default profile" (a skeleton dist without the config-chain part).
 func (s *Server) writeShortCircuit(w http.ResponseWriter, _ *http.Request,
-	reqID uint64, plugin string, body []byte, note, profile string) {
+	reqID uint64, plugin string, body []byte, note, profile, contentType string) {
 	metrics.Default.Inc("special." + plugin + ".shortcircuit")
 	if note == "" {
 		note = i18n.T("request short-circuited by special plugin {plugin} (no upstream call)", i18n.A{"plugin": plugin})
 	}
 	s.logf("[proxy] %s", i18n.T("#{req} {note} ({bytes} bytes)", i18n.A{"req": reqID, "note": note, "bytes": len(body)}))
-	w.Header().Set("Content-Type", "application/json")
+	if contentType == "" {
+		contentType = "application/json"
+	}
+	w.Header().Set("Content-Type", contentType)
 	w.Header().Set("X-Newgate-Route", "naked:"+plugin)
 	w.Header().Set("X-Newgate-Chain", plugin)
 	if profile == "" {

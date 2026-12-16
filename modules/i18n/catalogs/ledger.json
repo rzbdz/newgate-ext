@@ -570,11 +570,24 @@
     "Binding": {},
     "Binding health": {},
     "Binding mode": {},
+    "Bing search request failed: {err}": {},
+    "Bing search returned HTTP {code}": {
+      "args": [
+        "code"
+      ]
+    },
     "Black": {},
     "Both profile {first} and {second} were given, and they disagree": {
       "args": [
         "first",
         "second"
+      ]
+    },
+    "Brave search needs NEWGATE_WEBSEARCH_BRAVE_KEY": {},
+    "Brave search request failed: {err}": {},
+    "Brave search returned HTTP {code}": {
+      "args": [
+        "code"
       ]
     },
     "Breaker": {},
@@ -641,6 +654,32 @@
     "Claude Code": {},
     "Claude Code Bash classifier": {},
     "Claude Code Bash classifier → the light-tier chain": {},
+    "Claude Code WebSearch": {},
+    "Claude Code WebSearch sends a standalone /v1/messages request whose only tool is {type:web_search_20250305}; most third-party upstreams ignore it and WebSearch returns no real results\nwith websearch_override set (e.g. minimax/MiniMax-M3) the side-query is routed there unchanged; otherwise newgate answers it locally through the configured search backend (default Bing RSS, no key)": {},
+    "Claude Code WebSearch side-query answered locally (no upstream call)": {},
+    "Claude Code WebSearch side-query answered locally by {backend} (no upstream call)": {
+      "args": [
+        "backend"
+      ]
+    },
+    "Claude Code WebSearch side-query answered locally by {backend}, which failed: {err} (no upstream call)": {
+      "args": [
+        "backend",
+        "err"
+      ]
+    },
+    "Claude Code WebSearch side-query routed to the configured override binding": {},
+    "Claude Code WebSearch side-query → override {head} (pass-through, ahead of any profile)": {
+      "args": [
+        "head"
+      ]
+    },
+    "Claude Code WebSearch side-query → {head} (pass-through)": {
+      "args": [
+        "head"
+      ]
+    },
+    "Claude Code WebSearch: answer locally via Bing RSS, or pass the side-query through to a native model": {},
     "Claude Code slots": {},
     "Claude Code strips third-party DeepSeek thinking blocks; turn DeepSeek thinking off unless it was explicitly asked for, so the next round does not 400 for a block that must be passed back": {},
     "Claude Code × DeepSeek: replay reasoning, disable thinking": {},
@@ -701,6 +740,7 @@
     },
     "Done": {},
     "Drain complete, the old process is stepping down": {},
+    "Empty override = newgate answers WebSearch locally via the search backend (default: Bing RSS, no key). A provider/model override passes Claude Code's WebSearch side-query straight to that model unchanged (it must implement Anthropic web_search_20250305, e.g. minimax/MiniMax-M3).": {},
     "Enable: newgate st on {name}": {
       "args": [
         "name"
@@ -762,6 +802,13 @@
     "Global default": {},
     "Global settings": {},
     "Glossary": {},
+    "Google search needs NEWGATE_WEBSEARCH_GOOGLE_KEY and NEWGATE_WEBSEARCH_GOOGLE_CX": {},
+    "Google search request failed: {err}": {},
+    "Google search returned HTTP {code}": {
+      "args": [
+        "code"
+      ]
+    },
     "Graceful handover: taking over the listening socket from the parent process": {},
     "Handoff refused (HTTP {code}: {body}), falling back to stop+start": {
       "args": [
@@ -1060,6 +1107,14 @@
         "tag"
       ]
     },
+    "Search provider used when no override is set. google/serper/tavily/brave need the matching NEWGATE_WEBSEARCH_*_KEY environment variable.": {},
+    "Serper search needs NEWGATE_WEBSEARCH_SERPER_KEY": {},
+    "Serper search request failed: {err}": {},
+    "Serper search returned HTTP {code}": {
+      "args": [
+        "code"
+      ]
+    },
     "Shape errors": {},
     "Size": {},
     "Slot": {},
@@ -1086,6 +1141,13 @@
     "Takes effect immediately, no restart needed": {},
     "Target files after takeover (newgate-related fragments)": {},
     "Targets": {},
+    "Tavily search needs NEWGATE_WEBSEARCH_TAVILY_KEY": {},
+    "Tavily search request failed: {err}": {},
+    "Tavily search returned HTTP {code}": {
+      "args": [
+        "code"
+      ]
+    },
     "Test": {},
     "Test this profile": {},
     "The check failed": {},
@@ -1163,15 +1225,52 @@
         "names"
       ]
     },
+    "Usage: newgate websearch override provider/model|off": {},
     "Verification": {},
     "Version and environment": {},
     "Waiting": {},
+    "Web search for \"{query}\" returned no results. Try a different query.": {
+      "args": [
+        "query"
+      ]
+    },
+    "Web search results for \"{query}\" ({n} results):": {
+      "args": [
+        "n",
+        "query"
+      ]
+    },
+    "Web search unavailable ({err}). Continue without search results.": {
+      "args": [
+        "err"
+      ]
+    },
     "WebFetch will fail: you already passed --settings, and a second one replaces it instead of merging. Add \"skipWebFetchPreflight\": true to your own --settings, or run `newgate plugin {switch} off`": {
       "args": [
         "switch"
       ]
     },
     "WebFetch: skip the Anthropic domain check": {},
+    "WebSearch": {},
+    "WebSearch backend": {},
+    "WebSearch config": {},
+    "WebSearch local backend is now {backend}": {
+      "args": [
+        "backend"
+      ]
+    },
+    "WebSearch override": {},
+    "WebSearch override off — side-queries are answered locally via {backend}": {
+      "args": [
+        "backend"
+      ]
+    },
+    "WebSearch side-queries will be passed through to {head} unchanged": {
+      "args": [
+        "head"
+      ]
+    },
+    "WebSearch: answer side-queries locally": {},
     "What it does": {},
     "What it said": {},
     "When": {},
@@ -1383,6 +1482,11 @@
     "another save is in progress, try again in a moment": {},
     "another sync round is already running; this round was skipped": {},
     "another upgrade is already running": {},
+    "answered locally via {backend} (default; `newgate websearch override provider/model` passes through instead)": {
+      "args": [
+        "backend"
+      ]
+    },
     "api: chosen from each provider's protocol · challenges per target: {count}": {
       "args": [
         "count"
@@ -2452,6 +2556,7 @@
         "source"
       ]
     },
+    "invalid Bing endpoint: {err}": {},
     "invalid request JSON": {},
     "isolated for at least 60s; only a successful probe can restore it afterwards": {},
     "it is protected by a passphrase; add it to ssh-agent (`ssh-add {path}`) and leave identity empty": {
@@ -2728,6 +2833,7 @@
       ]
     },
     "newgate version": {},
+    "newgate websearch override provider/model sends the side-query straight to that model; newgate websearch backend google|serper|tavily|brave selects a keyed search provider (env: NEWGATE_WEBSEARCH_*_KEY)": {},
     "newgate {version} (built {built}) started, default profile={profile}, config hot-reload enabled": {
       "args": [
         "built",
@@ -2984,6 +3090,11 @@
         "path"
       ]
     },
+    "parsing Bing RSS failed: {err}": {},
+    "parsing Brave response failed: {err}": {},
+    "parsing Google search response failed: {err}": {},
+    "parsing Serper response failed: {err}": {},
+    "parsing Tavily response failed: {err}": {},
     "part of the configuration is broken, everything else is serving: {details}": {
       "args": [
         "details"
@@ -3242,6 +3353,7 @@
     "profiles and clients": {},
     "protocol": {},
     "provider / model must both be filled in": {},
+    "provider / model must both be filled in (no @ref)": {},
     "provider and model must both be set: {binding}": {
       "args": [
         "binding"
@@ -3320,6 +3432,7 @@
         "err"
       ]
     },
+    "reading Bing search response failed: {err}": {},
     "real {agent}: {path}": {
       "args": [
         "agent",
@@ -3793,6 +3906,11 @@
     "the Hermes Agent client: install, config.yaml takeover, /model sync": {},
     "the OpenCode client: install, takeover, launch": {},
     "the Responses input[] ends on a function_call_output that is not ours and holds no user instruction — appended a continue instruction (the upstream misreports an instruction-less tail as a missing reasoning_text)": {},
+    "the WebSearch settings in this request are not readable: {err}": {
+      "args": [
+        "err"
+      ]
+    },
     "the answer broke off: {err}": {
       "args": [
         "err"
@@ -4311,6 +4429,7 @@
     "turn it off: newgate nothink off": {},
     "turned off": {},
     "turned off but still in effect": {},
+    "turned off, Claude Code's WebSearch side-query goes upstream unchanged; upstreams that do not implement web_search_20250305 return plain text and WebSearch shows no results": {},
     "turned off, WebFetch asks api.anthropic.com before fetching a page, as the client does on its own. Behind a third-party upstream that host is usually blocked, and then every WebFetch fails with \"Unable to verify if domain … is safe to fetch\"; where it is reachable, every fetched hostname is sent there": {},
     "turned off, every binding is admitted again and the delisted ones are cleared — the table keeps counting what fails, it just stops steering the chain. Use it when one network wobble has emptied the whole table and you know the upstreams are fine": {},
     "turned on": {},
@@ -4402,6 +4521,12 @@
       "args": [
         "id",
         "names"
+      ]
+    },
+    "unknown websearch backend {name} (supported: {list})": {
+      "args": [
+        "list",
+        "name"
       ]
     },
     "unprobed": {},
@@ -4596,6 +4721,23 @@
     "web: {name} registered a nil extension handler — the interface would get a 500 for it": {
       "args": [
         "name"
+      ]
+    },
+    "websearch [override provider/model|off | backend bing|google|serper|tavily|brave]": {},
+    "websearch override needs provider/model, not a @ref": {},
+    "websearch override {head} did not take effect; the normal chain will answer": {
+      "args": [
+        "head"
+      ]
+    },
+    "websearch: unknown subcommand {sub} (override provider/model|off | backend bing|google|serper|tavily|brave)": {
+      "args": [
+        "sub"
+      ]
+    },
+    "websearch_override is not valid: {err}": {
+      "args": [
+        "err"
       ]
     },
     "what is installed right now: {version}, assembled {took}": {
@@ -4947,6 +5089,11 @@
       ]
     },
     "{head} · the highest priority globally, ahead of any profile": {
+      "args": [
+        "head"
+      ]
+    },
+    "{head} · the side-query is passed through unchanged": {
       "args": [
         "head"
       ]
