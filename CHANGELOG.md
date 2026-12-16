@@ -12,6 +12,10 @@ finished release.
 
 ## [Unreleased]
 
+Nothing yet.
+
+## [0.11.1] - 2026-12-17
+
 ### Added
 
 - **Claude Code WebSearch works through every upstream.** Claude Code runs WebSearch as a
@@ -28,12 +32,34 @@ finished release.
   degrade to a readable "unavailable" result instead of an error, and the switch
   `claudecode.websearch-local` plus `newgate st off claude-websearch` turn it off. Also
   configurable on the Claude Code card in the web UI and shown by `newgate status`.
+
+## [0.11.0] - 2026-12-16
+
+### Added
+
 - **A compact view on the home screen.** The button at the right end of the client tab
   bar hides every concrete provider/model binding; cards keep the tier names (and
   latency), so the screen answers "which profile do I use" without the chain.
 - **The WebFetch preflight switch.** Every WebFetch failure behind a third-party
   upstream now has a kill switch: `newgate plugin claudecode.webfetch-preflight off`
   restores the client's own behavior (asking `api.anthropic.com` before each fetch).
+- **Pick any configured model from Claude Code's `/model` picker.** Claude Code's
+  picker normally knows only its built-in tier rows, so third-party model ids never
+  appeared in it. On every launch the launcher now computes the concrete models in the
+  current config (profile bindings plus provider-declared `models`, scoped to the
+  pinned profile when `--profile` is given), and merges them as `modelPicker` rows into
+  the same leading `--settings` payload as `skipWebFetchPreflight` — computed live per
+  session, no file written, no daemon restart. Picking a row sends that model name back
+  and the proxy resolves it. Independent switch: `newgate plugin claudecode.model-picker off`
+  keeps only the built-in rows.
+- **Model requests resolve exact, abbreviated, provider-prefixed and fuzzy names.**
+  A request's `model` can now be a concrete model name (or an abbreviation) rather than
+  only a tier: exact, case-insensitive, separator-normalized, `provider/model`, provider
+  alias (`ds`), prefix/suffix (`deepseek`, `6.3-astra`, `sol`), token/substring, and
+  fuzzy edit-distance/subsequence (`dsf`, `deepsek`). The matched model goes to the head
+  of its tier's chain; a model only declared by a provider's `models` list (not bound in
+  any profile) routes directly to that provider. Ambiguous ties fail closed with a 404
+  naming the candidates, and every non-exact match is logged (`model … matched …`).
 
 ### Fixed
 
@@ -52,11 +78,12 @@ finished release.
   `api.anthropic.com/api/web/domain_info` before it fetches a page, that host is hardcoded
   (it ignores `ANTHROPIC_BASE_URL`), and behind this distribution it is either blocked or
   not where you want your browsing history — so every fetch failed with
-  `Unable to verify if domain … is safe to fetch`. The launcher now appends
-  `--settings '{"skipWebFetchPreflight":true}'` when it starts Claude Code, which makes the
-  client fetch without that lookup (measured on 2.1.332; with the switch on, WebFetch
-  succeeds, with it off the same call fails exactly as before). The flag goes **last** in
-  argv because repeated `--settings` replace rather than merge. If you already pass your
+  `Unable to verify if domain … is safe to fetch`. The launcher now puts
+  `--settings '{"skipWebFetchPreflight":true,…}'` **first** in argv when it starts Claude
+  Code, which makes the client fetch without that lookup (measured on 2.1.332; with the
+  switch on, WebFetch succeeds, with it off the same call fails exactly as before). The
+  flag must **lead** argv: repeated `--settings` replace rather than merge, and the
+  trailing form is rejected by the client's subcommands. If you already pass your
   own `--settings`, newgate says so instead of silently dropping either one — add
   `"skipWebFetchPreflight": true` to yours. `newgate off claude` still restores everything:
   no file is touched, the flag lives for the length of the launch.
