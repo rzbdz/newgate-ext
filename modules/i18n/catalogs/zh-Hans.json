@@ -3847,6 +3847,230 @@
     "WebFetch will fail: you already passed --settings, and a second one replaces it instead of merging. Add \"skipWebFetchPreflight\": true to your own --settings, or run `newgate plugin {switch} off`": {
       "reviewed": true,
       "text": "WebFetch 会失败：你自己已经传了 --settings，而第二个 --settings 会整份替换而不是合并。请把 \"skipWebFetchPreflight\": true 加进你自己的 --settings，或者执行 `newgate plugin {switch} off`"
+    },
+    "Bing search request failed: {err}": {
+      "reviewed": true,
+      "text": "Bing 搜索请求失败：{err}"
+    },
+    "Bing search returned HTTP {code}": {
+      "reviewed": true,
+      "text": "Bing 搜索返回 HTTP {code}"
+    },
+    "Brave search needs NEWGATE_WEBSEARCH_BRAVE_KEY": {
+      "reviewed": true,
+      "text": "Brave 搜索需要 NEWGATE_WEBSEARCH_BRAVE_KEY"
+    },
+    "Brave search request failed: {err}": {
+      "reviewed": true,
+      "text": "Brave 搜索请求失败：{err}"
+    },
+    "Brave search returned HTTP {code}": {
+      "reviewed": true,
+      "text": "Brave 搜索返回 HTTP {code}"
+    },
+    "Claude Code WebSearch": {
+      "reviewed": true,
+      "text": "Claude Code WebSearch"
+    },
+    "Claude Code WebSearch sends a standalone /v1/messages request whose only tool is {type:web_search_20250305}; most third-party upstreams ignore it and WebSearch returns no real results\nwith websearch_override set (e.g. minimax/MiniMax-M3) the side-query is routed there unchanged; otherwise newgate answers it locally through the configured search backend (default Bing RSS, no key)": {
+      "reviewed": true,
+      "text": "Claude Code WebSearch 会发送一个独立的 /v1/messages 请求，其中唯一的工具是 {type:web_search_20250305}；多数第三方上游会忽略它，导致 WebSearch 拿不到真实结果。\n设置了 websearch_override（例如 minimax/MiniMax-M3）时，旁路查询会原样路由到那里；否则 newgate 通过配置的搜索后端（默认 Bing RSS，无需密钥）在本地应答。"
+    },
+    "Claude Code WebSearch side-query answered locally (no upstream call)": {
+      "reviewed": true,
+      "text": "Claude Code WebSearch 旁路查询已在本地应答（未调用上游）"
+    },
+    "Claude Code WebSearch side-query answered locally by {backend} (no upstream call)": {
+      "reviewed": true,
+      "text": "Claude Code WebSearch 旁路查询已由 {backend} 在本地应答（未调用上游）"
+    },
+    "Claude Code WebSearch side-query answered locally by {backend}, which failed: {err} (no upstream call)": {
+      "reviewed": true,
+      "text": "Claude Code WebSearch 旁路查询已由 {backend} 在本地应答，但失败了：{err}（未调用上游）"
+    },
+    "Claude Code WebSearch side-query routed to the configured override binding": {
+      "reviewed": true,
+      "text": "Claude Code WebSearch 旁路查询已路由到配置的 override 绑定"
+    },
+    "Claude Code WebSearch side-query → override {head} (pass-through, ahead of any profile)": {
+      "reviewed": true,
+      "text": "Claude Code WebSearch 旁路查询 → override {head}（透传，优先于任何 profile）"
+    },
+    "Claude Code WebSearch side-query → {head} (pass-through)": {
+      "reviewed": true,
+      "text": "Claude Code WebSearch 旁路查询 → {head}（透传）"
+    },
+    "Claude Code WebSearch: answer locally via Bing RSS, or pass the side-query through to a native model": {
+      "reviewed": true,
+      "text": "Claude Code WebSearch：通过 Bing RSS 在本地应答，或把旁路查询透传给原生支持的模型"
+    },
+    "Empty override = newgate answers WebSearch locally via the search backend (default: Bing RSS, no key). A provider/model override passes Claude Code's WebSearch side-query straight to that model unchanged (it must implement Anthropic web_search_20250305, e.g. minimax/MiniMax-M3).": {
+      "reviewed": true,
+      "text": "留空 = newgate 通过搜索后端在本地应答 WebSearch（默认：Bing RSS，无需密钥）。填写 provider/model override 会把 Claude Code 的 WebSearch 旁路查询原样直接发给该模型（该模型必须实现 Anthropic web_search_20250305，例如 minimax/MiniMax-M3）。"
+    },
+    "Google search needs NEWGATE_WEBSEARCH_GOOGLE_KEY and NEWGATE_WEBSEARCH_GOOGLE_CX": {
+      "reviewed": true,
+      "text": "Google 搜索需要 NEWGATE_WEBSEARCH_GOOGLE_KEY 和 NEWGATE_WEBSEARCH_GOOGLE_CX"
+    },
+    "Google search request failed: {err}": {
+      "reviewed": true,
+      "text": "Google 搜索请求失败：{err}"
+    },
+    "Google search returned HTTP {code}": {
+      "reviewed": true,
+      "text": "Google 搜索返回 HTTP {code}"
+    },
+    "Search provider used when no override is set. google/serper/tavily/brave need the matching NEWGATE_WEBSEARCH_*_KEY environment variable.": {
+      "reviewed": true,
+      "text": "未设置 override 时使用的搜索提供方。google/serper/tavily/brave 需要对应的 NEWGATE_WEBSEARCH_*_KEY 环境变量。"
+    },
+    "Serper search needs NEWGATE_WEBSEARCH_SERPER_KEY": {
+      "reviewed": true,
+      "text": "Serper 搜索需要 NEWGATE_WEBSEARCH_SERPER_KEY"
+    },
+    "Serper search request failed: {err}": {
+      "reviewed": true,
+      "text": "Serper 搜索请求失败：{err}"
+    },
+    "Serper search returned HTTP {code}": {
+      "reviewed": true,
+      "text": "Serper 搜索返回 HTTP {code}"
+    },
+    "Tavily search needs NEWGATE_WEBSEARCH_TAVILY_KEY": {
+      "reviewed": true,
+      "text": "Tavily 搜索需要 NEWGATE_WEBSEARCH_TAVILY_KEY"
+    },
+    "Tavily search request failed: {err}": {
+      "reviewed": true,
+      "text": "Tavily 搜索请求失败：{err}"
+    },
+    "Tavily search returned HTTP {code}": {
+      "reviewed": true,
+      "text": "Tavily 搜索返回 HTTP {code}"
+    },
+    "Usage: newgate websearch override provider/model|off": {
+      "reviewed": true,
+      "text": "用法：newgate websearch override provider/model|off"
+    },
+    "Web search for \"{query}\" returned no results. Try a different query.": {
+      "reviewed": true,
+      "text": "“{query}”的网页搜索没有返回结果。换个查询试试。"
+    },
+    "Web search results for \"{query}\" ({n} results):": {
+      "reviewed": true,
+      "text": "“{query}”的网页搜索结果（{n} 条）："
+    },
+    "Web search unavailable ({err}). Continue without search results.": {
+      "reviewed": true,
+      "text": "网页搜索不可用（{err}）。将在没有搜索结果的情况下继续。"
+    },
+    "WebSearch": {
+      "reviewed": true,
+      "text": "WebSearch"
+    },
+    "WebSearch backend": {
+      "reviewed": true,
+      "text": "WebSearch 后端"
+    },
+    "WebSearch config": {
+      "reviewed": true,
+      "text": "WebSearch 配置"
+    },
+    "WebSearch local backend is now {backend}": {
+      "reviewed": true,
+      "text": "WebSearch 本地后端已设为 {backend}"
+    },
+    "WebSearch override": {
+      "reviewed": true,
+      "text": "WebSearch override"
+    },
+    "WebSearch override off — side-queries are answered locally via {backend}": {
+      "reviewed": true,
+      "text": "WebSearch override 已关闭——旁路查询将经 {backend} 在本地应答"
+    },
+    "WebSearch side-queries will be passed through to {head} unchanged": {
+      "reviewed": true,
+      "text": "WebSearch 旁路查询将原样透传给 {head}"
+    },
+    "WebSearch: answer side-queries locally": {
+      "reviewed": true,
+      "text": "WebSearch：在本地应答旁路查询"
+    },
+    "answered locally via {backend} (default; `newgate websearch override provider/model` passes through instead)": {
+      "reviewed": true,
+      "text": "经 {backend} 在本地应答（默认；`newgate websearch override provider/model` 改为透传）"
+    },
+    "invalid Bing endpoint: {err}": {
+      "reviewed": true,
+      "text": "无效的 Bing 端点：{err}"
+    },
+    "newgate websearch override provider/model sends the side-query straight to that model; newgate websearch backend google|serper|tavily|brave selects a keyed search provider (env: NEWGATE_WEBSEARCH_*_KEY)": {
+      "reviewed": true,
+      "text": "newgate websearch override provider/model 将旁路查询直接发给该模型；newgate websearch backend google|serper|tavily|brave 选择带密钥的搜索提供方（环境变量：NEWGATE_WEBSEARCH_*_KEY）"
+    },
+    "parsing Bing RSS failed: {err}": {
+      "reviewed": true,
+      "text": "解析 Bing RSS 失败：{err}"
+    },
+    "parsing Brave response failed: {err}": {
+      "reviewed": true,
+      "text": "解析 Brave 响应失败：{err}"
+    },
+    "parsing Google search response failed: {err}": {
+      "reviewed": true,
+      "text": "解析 Google 搜索响应失败：{err}"
+    },
+    "parsing Serper response failed: {err}": {
+      "reviewed": true,
+      "text": "解析 Serper 响应失败：{err}"
+    },
+    "parsing Tavily response failed: {err}": {
+      "reviewed": true,
+      "text": "解析 Tavily 响应失败：{err}"
+    },
+    "provider / model must both be filled in (no @ref)": {
+      "reviewed": true,
+      "text": "provider / model 都必须填写（不支持 @ref）"
+    },
+    "reading Bing search response failed: {err}": {
+      "reviewed": true,
+      "text": "读取 Bing 搜索响应失败：{err}"
+    },
+    "the WebSearch settings in this request are not readable: {err}": {
+      "reviewed": true,
+      "text": "无法读取此请求中的 WebSearch 设置：{err}"
+    },
+    "turned off, Claude Code's WebSearch side-query goes upstream unchanged; upstreams that do not implement web_search_20250305 return plain text and WebSearch shows no results": {
+      "reviewed": true,
+      "text": "关闭后，Claude Code 的 WebSearch 旁路查询将原样发往上游；未实现 web_search_20250305 的上游只返回纯文本，WebSearch 不会有任何结果"
+    },
+    "unknown websearch backend {name} (supported: {list})": {
+      "reviewed": true,
+      "text": "未知的 websearch 后端 {name}（支持：{list}）"
+    },
+    "websearch [override provider/model|off | backend bing|google|serper|tavily|brave]": {
+      "reviewed": true,
+      "text": "websearch [override provider/model|off | backend bing|google|serper|tavily|brave]"
+    },
+    "websearch override needs provider/model, not a @ref": {
+      "reviewed": true,
+      "text": "websearch override 需要 provider/model，而不是 @ref"
+    },
+    "websearch override {head} did not take effect; the normal chain will answer": {
+      "reviewed": true,
+      "text": "websearch override {head} 未生效；将由常规链路应答"
+    },
+    "websearch: unknown subcommand {sub} (override provider/model|off | backend bing|google|serper|tavily|brave)": {
+      "reviewed": true,
+      "text": "websearch：未知子命令 {sub}（override provider/model|off | backend bing|google|serper|tavily|brave）"
+    },
+    "websearch_override is not valid: {err}": {
+      "reviewed": true,
+      "text": "websearch_override 无效：{err}"
+    },
+    "{head} · the side-query is passed through unchanged": {
+      "reviewed": true,
+      "text": "{head} · 旁路查询原样透传"
     }
   },
   "meta": {
