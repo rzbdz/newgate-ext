@@ -97,7 +97,7 @@ func Launch(a *agentapi.Agent, facts agentapi.AgentFacts, args []string, o Optio
 	// it, never swallow it: the failure it prevents is remote from here (see modules/claudecode's
 	// WebFetch preflight) and shows up as a client quirk nobody can trace.
 	if a.LaunchArgs != nil {
-		with, note := a.LaunchArgs(args)
+		with, note := a.LaunchArgs(args, agentapi.LaunchContext{Profile: explicit})
 		args = with
 		if note != "" {
 			fmt.Fprintf(os.Stderr, "newgate: %s\n", note)

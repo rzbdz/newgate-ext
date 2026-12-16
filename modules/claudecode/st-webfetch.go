@@ -45,12 +45,21 @@ package claudecode
 //
 // The constant stays outside translated text: `skipWebFetchPreflight` / `--settings` are the
 // client's own identifiers, part of the launch command line.
+//
+// # The same --settings payload carries the model picker (picker.go)
+//
+// Claude Code's only writable settings source that reaches a launched session without touching
+// the user's files is the same `--settings` flag. So one payload merges both keys
+// (`skipWebFetchPreflight` and `modelPicker`); they are independent switches
+// (`claudecode.webfetch-preflight` and `claudecode.model-picker`) and either may be absent
+// when its switch is off.
 
 import (
 	"encoding/json"
 	"strings"
 
 	"github.com/rzbdz/newgate-ext/modules/config/store"
+	agentapi "github.com/rzbdz/newgate-ext/modules/confighook"
 	"github.com/rzbdz/newgate-ext/modules/pluginmanager"
 	i18n "github.com/rzbdz/newgate/lib/i18n"
 )
@@ -68,6 +77,9 @@ const SwitchWebFetchPreflight = "claudecode.webfetch-preflight"
 // settings schema), so it stays untranslated.
 const SkipWebFetchPreflight = "skipWebFetchPreflight"
 
+// ModelPickerSettingsKey is the settings key for the in-session model picker rows.
+const ModelPickerSettingsKey = "modelPicker"
+
 // Switches is this module's switch point list, for module.go to register.
 func Switches() []pluginmanager.Switch {
 	out := []pluginmanager.Switch{
@@ -82,29 +94,52 @@ func Switches() []pluginmanager.Switch {
 			Danger:  pluginmanager.DangerSafe,
 			Default: true,
 		},
+		{
+			Path:  SwitchModelPicker,
+			Title: i18n.T("Model picker: list every configured model", nil),
+			Why: i18n.T("turned off, Claude Code's /model picker only shows its built-in tier rows "+
+				"and never the concrete models in your profiles or providers", nil),
+			Danger:  pluginmanager.DangerSafe,
+			Default: true,
+		},
 	}
 	return append(out, webSearchSwitches()...)
 }
 
+// launchSettings is the merged --settings payload. Field order is deliberate: when both keys
+// are present the JSON leads with skipWebFetchPreflight, preserving the shape older logs and
+// scripts expected; the model picker follows. A nil field is omitted (the switch is off).
+type launchSettings struct {
+	SkipWebFetchPreflight *bool                `json:"skipWebFetchPreflight,omitempty"`
+	ModelPicker           *modelPickerSettings `json:"modelPicker,omitempty"`
+}
+
 // skipPreflight is the launch-argument hook (see agentapi.Agent.LaunchArgs).
 //
-// A nil/absent state means "nothing set", which is "not off" - the same fail-open
-// direction as every other switch lookup: do not lose WebFetch because a file could not
-// be read.
-func skipPreflight(passthrough []string) ([]string, string) {
-	if pluginmanager.Off(store.LoadState(), SwitchWebFetchPreflight) {
+// It merges the WebFetch preflight skip and the dynamic model picker rows into one leading
+// `--settings` argument. A nil/absent state means "nothing set", which is "not off" - the
+// same fail-open direction as every other switch lookup: do not lose either feature because a
+// file could not be read.
+func skipPreflight(passthrough []string, ctx agentapi.LaunchContext) ([]string, string) {
+	st := store.LoadState()
+	var out launchSettings
+	if !pluginmanager.Off(st, SwitchWebFetchPreflight) {
+		yes := true
+		out.SkipWebFetchPreflight = &yes
+	}
+	if !pluginmanager.Off(st, SwitchModelPicker) {
+		out.ModelPicker = modelPickerFromConfig(ctx.Profile)
+	}
+	if out.SkipWebFetchPreflight == nil && out.ModelPicker == nil {
 		return passthrough, ""
 	}
 	if hasFlag(passthrough, "--settings") {
-		return passthrough, i18n.T(
-			"WebFetch will fail: you already passed --settings, and a second one replaces it "+
-				"instead of merging. Add \"skipWebFetchPreflight\": true to your own --settings, "+
-				"or run `newgate plugin {switch} off`", i18n.A{"switch": SwitchWebFetchPreflight})
+		return passthrough, settingsConflictNote(out)
 	}
-	raw, err := json.Marshal(map[string]bool{SkipWebFetchPreflight: true})
+	raw, err := json.Marshal(out)
 	if err != nil {
-		// json.Marshal of a map[string]bool cannot fail; fail-open nonetheless, since this is
-		// the launch path and a panic here costs the user their client.
+		// json.Marshal of these plain structs cannot fail; fail-open nonetheless, since this
+		// is the launch path and a panic here costs the user their client.
 		return passthrough, ""
 	}
 	// Prepended, not appended: the **trailing** form breaks every subcommand
@@ -113,6 +148,31 @@ func skipPreflight(passthrough []string) ([]string, string) {
 	// --settings, which would otherwise sit later and win, cannot be merged with ours -
 	// that case is handled above, by saying so instead of silently losing either one.
 	return append([]string{"--settings", string(raw)}, passthrough...), ""
+}
+
+// settingsConflictNote explains what a user's own --settings displaced. The wording names
+// the concrete keys to add so the note is actionable rather than just a warning.
+func settingsConflictNote(out launchSettings) string {
+	switch {
+	case out.SkipWebFetchPreflight != nil && out.ModelPicker != nil:
+		return i18n.T(
+			"WebFetch will fail and the model picker will only show Claude's built-in models: "+
+				"you already passed --settings, and a second one replaces it instead of merging. "+
+				"Add \"skipWebFetchPreflight\": true and \"modelPicker\" to your own --settings, "+
+				"or run `newgate plugin {web} off` / `newgate plugin {picker} off`",
+			i18n.A{"web": SwitchWebFetchPreflight, "picker": SwitchModelPicker})
+	case out.SkipWebFetchPreflight != nil:
+		return i18n.T(
+			"WebFetch will fail: you already passed --settings, and a second one replaces it "+
+				"instead of merging. Add \"skipWebFetchPreflight\": true to your own --settings, "+
+				"or run `newgate plugin {switch} off`", i18n.A{"switch": SwitchWebFetchPreflight})
+	default:
+		return i18n.T(
+			"The model picker will only show Claude's built-in models: you already passed "+
+				"--settings, and a second one replaces it instead of merging. Add \"modelPicker\" "+
+				"to your own --settings, or run `newgate plugin {switch} off`",
+			i18n.A{"switch": SwitchModelPicker})
+	}
 }
 
 // hasFlag reports whether args already carries this flag.

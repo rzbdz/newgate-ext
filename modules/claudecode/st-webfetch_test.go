@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	agentapi "github.com/rzbdz/newgate-ext/modules/confighook"
 	"github.com/rzbdz/newgate-ext/modules/pluginmanager"
 	"github.com/rzbdz/newgate-ext/testing/testkit"
 )
@@ -13,6 +14,9 @@ import (
 // the flag is not appended at all, it is appended in a place where a later customer
 // argument wins, or it is appended twice. The first two look like "Claude Code's
 // WebFetch is broken" several layers away, so each is pinned here.
+
+// launchCtx is the default (unpinned) launch context for hook tests.
+func launchCtx() agentapi.LaunchContext { return agentapi.LaunchContext{} }
 
 // settingsOf pulls the JSON value that follows the last --settings in args.
 func settingsOf(t *testing.T, args []string) map[string]any {
@@ -35,7 +39,7 @@ func settingsOf(t *testing.T, args []string) map[string]any {
 
 func TestWebFetchPreflightIsSkippedByDefault(t *testing.T) {
 	testkit.Sandbox(t)
-	args, note := skipPreflight([]string{"--resume", "abc"})
+	args, note := skipPreflight([]string{"--resume", "abc"}, launchCtx())
 	if note != "" {
 		t.Fatalf("nothing to warn about, got %q", note)
 	}
@@ -54,7 +58,7 @@ func TestWebFetchPreflightIsSkippedByDefault(t *testing.T) {
 // which shape a call will take.
 func TestWebFetchPreflightGoesFirst(t *testing.T) {
 	testkit.Sandbox(t)
-	args, _ := skipPreflight([]string{"--resume", "abc"})
+	args, _ := skipPreflight([]string{"--resume", "abc"}, launchCtx())
 	if len(args) < 2 || args[0] != "--settings" {
 		t.Fatalf("--settings should lead the command line: %v", args)
 	}
@@ -67,7 +71,7 @@ func TestWebFetchPreflightGoesFirst(t *testing.T) {
 // TestWebFetchPreflightDoesNotDoubleAdd: one flag, one value, whatever the user's arguments.
 func TestWebFetchPreflightDoesNotDoubleAdd(t *testing.T) {
 	testkit.Sandbox(t)
-	args, _ := skipPreflight([]string{"--verbosity", "debug"})
+	args, _ := skipPreflight([]string{"--verbosity", "debug"}, launchCtx())
 	n := 0
 	for _, a := range args {
 		if a == "--settings" {
@@ -85,7 +89,7 @@ func TestWebFetchPreflightDoesNotDoubleAdd(t *testing.T) {
 func TestWebFetchPreflightReportsConflict(t *testing.T) {
 	testkit.Sandbox(t)
 	userArgs := []string{"--settings", `{"theme":"dark"}`}
-	args, note := skipPreflight(userArgs)
+	args, note := skipPreflight(userArgs, launchCtx())
 	if note == "" {
 		t.Fatal("a user --settings was passed; the conflict must be reported, not swallowed")
 	}
@@ -114,7 +118,7 @@ func TestWebFetchPreflightRespectsTheSwitch(t *testing.T) {
 	}
 	writeState(t, map[string]any{pluginmanager.StateKey: json.RawMessage(raw)})
 
-	args, note := skipPreflight([]string{"--resume", "abc"})
+	args, note := skipPreflight([]string{"--resume", "abc"}, launchCtx())
 	if note != "" {
 		t.Errorf("switch off: no note expected, got %q", note)
 	}

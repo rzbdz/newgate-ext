@@ -209,6 +209,20 @@
         "what"
       ]
     },
+    "#{req} model {input} matched {model} ({kind})": {
+      "args": [
+        "input",
+        "kind",
+        "model",
+        "req"
+      ]
+    },
+    "#{req} model {model} is a provider-declared model, not bound in any profile": {
+      "args": [
+        "model",
+        "req"
+      ]
+    },
     "#{req} no usable candidate; skipped: {skips}": {
       "args": [
         "req",
@@ -864,6 +878,7 @@
     "Memory + the thinkcache.bin cold layer; restored automatically after a restart, counts only, never content": {},
     "Model name": {},
     "Model names this provider serves, used to pick candidates for an explicit model request.": {},
+    "Model picker: list every configured model": {},
     "Module switches": {},
     "Modules": {},
     "Modules in this build": {},
@@ -1160,6 +1175,11 @@
       ]
     },
     "The model name codex itself sends — copy it out of `codex debug models` (the slug).": {},
+    "The model picker will only show Claude's built-in models: you already passed --settings, and a second one replaces it instead of merging. Add \"modelPicker\" to your own --settings, or run `newgate plugin {switch} off`": {
+      "args": [
+        "switch"
+      ]
+    },
     "The name the tier bindings refer to. Renaming is a new provider: bindings that used the old name keep pointing at it.": {},
     "The process the pidfile points at is gone ({what}), and the lock file says the real daemon is pid {pid}": {
       "args": [
@@ -1243,6 +1263,12 @@
     "Web search unavailable ({err}). Continue without search results.": {
       "args": [
         "err"
+      ]
+    },
+    "WebFetch will fail and the model picker will only show Claude's built-in models: you already passed --settings, and a second one replaces it instead of merging. Add \"skipWebFetchPreflight\": true and \"modelPicker\" to your own --settings, or run `newgate plugin {web} off` / `newgate plugin {picker} off`": {
+      "args": [
+        "picker",
+        "web"
       ]
     },
     "WebFetch will fail: you already passed --settings, and a second one replaces it instead of merging. Add \"skipWebFetchPreflight\": true to your own --settings, or run `newgate plugin {switch} off`": {
@@ -2747,11 +2773,23 @@
         "model"
       ]
     },
+    "model {model} is ambiguous: {candidates}; use one of the full names": {
+      "args": [
+        "candidates",
+        "model"
+      ]
+    },
     "model {model} is bound to tier {tier}, but that tier has no usable candidate under profile {profile}; run `newgate tier {tier}` to see why each candidate was skipped": {
       "args": [
         "model",
         "profile",
         "tier"
+      ]
+    },
+    "model {model} is declared by a provider, but no provider declaring it has a usable candidate right now; skipped: {skips}": {
+      "args": [
+        "model",
+        "skips"
       ]
     },
     "model {model} is neither a known tier ({tiers}) nor bound in any profile; run `newgate tier` for available bindings": {
@@ -4429,6 +4467,7 @@
     "turn it off: newgate nothink off": {},
     "turned off": {},
     "turned off but still in effect": {},
+    "turned off, Claude Code's /model picker only shows its built-in tier rows and never the concrete models in your profiles or providers": {},
     "turned off, Claude Code's WebSearch side-query goes upstream unchanged; upstreams that do not implement web_search_20250305 return plain text and WebSearch shows no results": {},
     "turned off, WebFetch asks api.anthropic.com before fetching a page, as the client does on its own. Behind a third-party upstream that host is usually blocked, and then every WebFetch fails with \"Unable to verify if domain … is safe to fetch\"; where it is reachable, every fetched hostname is sent there": {},
     "turned off, every binding is admitted again and the delisted ones are cleared — the table keeps counting what fails, it just stops steering the chain. Use it when one network wobble has emptied the whole table and you know the upstreams are fine": {},
@@ -5598,6 +5637,17 @@
     "{provider} has no base_url to ask for models": {
       "args": [
         "provider"
+      ]
+    },
+    "{provider} · declared model": {
+      "args": [
+        "provider"
+      ]
+    },
+    "{provider} · {tier} tier": {
+      "args": [
+        "provider",
+        "tier"
       ]
     },
     "{provider}/{model}: HTTP {status} · {err}": {

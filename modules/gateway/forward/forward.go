@@ -1047,6 +1047,7 @@ func (s *Server) handleProxy(w http.ResponseWriter, r *http.Request) {
 
 	var steps []resolve.Step
 	var skips []resolve.Skip
+	var resolution resolve.RequestResolution
 	tier := norm
 	toolOrigin, hasToolOrigin := thinkcache.Default.ContinuationOrigin(body)
 	// The special routing plugin contributes a structured decision before normal parsing. The hot
@@ -1119,8 +1120,8 @@ func (s *Server) handleProxy(w http.ResponseWriter, r *http.Request) {
 		} else {
 			// A tier name takes the tier chain; a concrete model name is mapped back to its
 			// tier, with the named model first (docs/04-configuration.md) -- this backs
-			// "the tool UI shows real model names".
-			steps, skips, tier = resolve.ResolveRequest(norm, active, profiles, snap.Providers, resolve.Opts{
+			// "the tool UI shows real model names" and the in-session model picker.
+			resolution = resolve.ResolveRequestFull(inModel, norm, active, profiles, snap.Providers, resolve.Opts{
 				Active:    active,
 				Agent:     tgt.TaskCreate,
 				Available: s.Filters.Admit,
@@ -1128,6 +1129,18 @@ func (s *Server) handleProxy(w http.ResponseWriter, r *http.Request) {
 				MaxSteps:  st.Chain.Attempts(),
 				Pinned:    pinnedProfileFor(tgt, st, profiles),
 			})
+			steps, skips, tier = resolution.Steps, resolution.Skips, resolution.Tier
+			if resolution.Matched != "" && resolution.MatchKind != "" && resolution.MatchKind != "exact" {
+				s.logf("[proxy] %s", i18n.T(
+					"#{req} model {input} matched {model} ({kind})",
+					i18n.A{"req": reqID, "input": inModel, "model": resolution.Matched,
+						"kind": resolution.MatchKind}))
+			}
+			if resolution.DeclaredOnly {
+				s.logf("[proxy] %s", i18n.T(
+					"#{req} model {model} is a provider-declared model, not bound in any profile",
+					i18n.A{"req": reqID, "model": resolution.Matched}))
+			}
 		}
 	}
 	// Short-circuit: this call only walks the chain head, no swapping (2026-09-28).
@@ -1211,6 +1224,12 @@ func (s *Server) handleProxy(w http.ResponseWriter, r *http.Request) {
 		// now, and the only way out is the switch that paused the table. Say so -- the 2026-11-19
 		// incident was a user reading "everything is fine, fallback off" while being served by
 		// another profile's model.
+		if len(resolution.Ambiguous) > 0 {
+			s.fail(w, 404, i18n.T(
+				"model {model} is ambiguous: {candidates}; use one of the full names",
+				i18n.A{"model": norm, "candidates": formatKnownModels(resolution.Ambiguous)}))
+			return
+		}
 		if pin := pinnedProfile(tgt, st); pin != "" {
 			reason := "run `newgate tier " + tier + "` to see why each candidate was skipped"
 			if gatewaystate.FallbackOff(st) {
@@ -1226,7 +1245,11 @@ func (s *Server) handleProxy(w http.ResponseWriter, r *http.Request) {
 				i18n.A{"profile": pin, "model": norm, "reason": reason}))
 			return
 		}
-		if tier == "" {
+		if resolution.DeclaredOnly {
+			s.fail(w, 404, i18n.T(
+				"model {model} is declared by a provider, but no provider declaring it has a usable candidate right now; skipped: {skips}",
+				i18n.A{"model": resolution.Matched, "skips": fmtSkips(skips)}))
+		} else if tier == "" {
 			s.fail(w, 404, i18n.T(
 				"model {model} is neither a known tier ({tiers}) nor bound in any profile; run `newgate tier` for available bindings",
 				i18n.A{"model": norm, "tiers": strings.Join(domain.Roles, ", ")}))
@@ -2190,6 +2213,21 @@ func formatSteps(steps []resolve.Step) string {
 	for _, s := range steps {
 		parts = append(parts, s.String())
 	}
+	return strings.Join(parts, ", ")
+}
+
+// formatKnownModels lists ambiguous candidates for the error message: model names first,
+// prefixed with provider when the same name exists at more than one provider.
+func formatKnownModels(ms []resolve.KnownModel) string {
+	parts := make([]string, 0, len(ms))
+	for _, m := range ms {
+		if m.Provider != "" {
+			parts = append(parts, m.Provider+"/"+m.Model)
+		} else {
+			parts = append(parts, m.Model)
+		}
+	}
+	sort.Strings(parts)
 	return strings.Join(parts, ", ")
 }
 

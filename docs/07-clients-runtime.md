@@ -22,6 +22,25 @@ exec 替换当前进程。
 动态模式注入 role 名，让已经运行的会话在下一请求读取最新 profile。显式
 `--profile` 则把本次调用钉在指定 profile。
 
+### 2.1 会话内模型选择器（`modelPicker`）
+
+Claude Code 的 `/model` 选择器默认只认识内置档位行（Default/Opus/Fable/Sonnet/
+Haiku），不会发现第三方模型 id。启动器在每次启动时按**当时**的配置快照算出
+`modelPicker` 行（profile 绑定 + provider `models` 声明，去重；与档位同名的模型
+留给内置行；显式 `--profile` 时只列该 profile 的绑定），和 WebFetch 的
+`skipWebFetchPreflight` 合并进同一段**位于 argv 最前**的 `--settings`，不改用户
+任何文件，也不需要重启守护进程：下一次会话启动就会看到最新模型。选中一行时客户端
+把该 `model` 字符串发回代理，由 `docs/04-configuration.md` §6 的名字解析落到
+provider/model（精确、忽略大小写、缩写、`provider/model`、模糊匹配）。每行附带
+来源说明（`provider · 档位 tier` 或 `provider · declared model`）。
+
+开关：`newgate plugin claudecode` 里的 `claudecode.model-picker`（出厂开）控制
+选择器行，`claudecode.webfetch-preflight` 控制 WebFetch 跳过；两者独立，关掉一个
+另一个仍留在同一段 `--settings` 里。若用户自己已经传了 `--settings`，重复的
+`--settings` 是整份替换而非合并，启动器保持用户参数不动并在 stderr 说明冲突；
+把 `"modelPicker"`（以及需要时的 `"skipWebFetchPreflight": true`）加进自己的
+`--settings` 即可。
+
 ## 3. OpenCode
 
 OpenCode 通过配置 takeover 注入 `newgate` provider，并重写选中的模型引用。
