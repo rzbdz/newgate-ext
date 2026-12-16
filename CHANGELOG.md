@@ -12,6 +12,10 @@ finished release.
 
 ## [Unreleased]
 
+Nothing yet.
+
+## [0.11.0] - 2026-12-16
+
 ### Added
 
 - **A compact view on the home screen.** The button at the right end of the client tab
