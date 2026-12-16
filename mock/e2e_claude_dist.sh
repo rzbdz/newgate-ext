@@ -204,7 +204,7 @@ cat > "$NEWGATE_HOME/providers.json" <<EOF
 {
   "providers": {
     "ds":  { "base_url": "http://127.0.0.1:$UP_PORT/v1", "api_key": "sk-ds",  "protocol": "anthropic" },
-    "glm": { "base_url": "http://127.0.0.1:$UP_PORT/v1", "api_key": "sk-glm", "protocol": "anthropic" },
+    "glm": { "base_url": "http://127.0.0.1:$UP_PORT/v1", "api_key": "sk-glm", "protocol": "anthropic", "models": ["glm-4.6"] },
     "rev": { "base_url": "http://127.0.0.1:$REVIVE_PORT/v1", "api_key": "sk-rev", "protocol": "anthropic" }
   }
 }
@@ -262,12 +262,39 @@ echo; echo "== 6. WebFetch preflight: the launcher adds the skip, and the switch
 # The flag **leads** argv: the trailing form is rejected by the client's subcommands
 # (`claude mcp list --settings …` -> "unknown option", same build), so a launcher that
 # appended it would break them; see the header of st-webfetch.go.
+# Parse the leading --settings JSON from the fake client's ARGV line with python3 (the JSON
+# contains spaces inside descriptions, so cut -d' ' cannot extract it).
+settings_json() {
+  echo "$1" | command grep '^ARGV=' | python3 -c '
+import json, sys
+line = sys.stdin.read().rstrip("\n")
+if line.startswith("ARGV="):
+    line = line[5:]
+if not line.startswith("--settings "):
+    sys.exit(1)
+rest = line[len("--settings "):]
+obj, _ = json.JSONDecoder().raw_decode(rest)
+print(json.dumps(obj, separators=(",", ":")))
+'
+}
 OUT="$("$BIN" claude --profile=ds 2>"$SANDBOX/wf.err")"
-case "$(echo "$OUT" | grep '^ARGV=' | sed 's/^ARGV=//')" in
-  "--settings {\"skipWebFetchPreflight\":true}"*)
-    ok "the launcher passes --settings with skipWebFetchPreflight, first in argv" ;;
-  *) bad "the launcher did not lead with the WebFetch preflight skip (argv: $(echo "$OUT" | grep '^ARGV='))" ;;
+ARGV_LINE="$(echo "$OUT" | command grep '^ARGV=')"
+case "$ARGV_LINE" in
+  "ARGV=--settings {"*) ok "the launcher passes --settings first in argv" ;;
+  *) bad "the launcher did not lead with --settings (argv: $ARGV_LINE)" ;;
 esac
+SETTINGS="$(settings_json "$ARGV_LINE")"
+echo "$SETTINGS" | python3 -c '
+import json,sys
+s=json.load(sys.stdin)
+assert s.get("skipWebFetchPreflight") is True, s
+mp=s.get("modelPicker") or {}
+assert mp.get("replaceBuiltInOptions") is False, mp
+models=[o.get("model") for o in mp.get("options",[])]
+assert "deepseek-flash" in models, models
+assert "glm-4-plus" not in models, ("pinned ds picker should not list glm models", models)
+' >/dev/null 2>&1   && ok "settings carry skipWebFetchPreflight and a picker scoped to the pinned profile" \
+  || bad "settings missing the WebFetch skip or the pinned picker rows: $SETTINGS"
 # A user's own --settings cannot be merged with ours (repeated --settings: the last one wins
 # wholesale, measured on 2.1.332), so the arguments are left alone and the conflict is **said**.
 # "Silently losing WebFetch" and "silently dropping the user's settings" are both worse than a note.
@@ -279,14 +306,75 @@ case "$(echo "$OUT" | grep '^ARGV=')" in
   *"{\"theme\":\"dark\"}"*) ok "the user's --settings is left in place" ;;
   *) bad "the user's --settings was rewritten: $(echo "$OUT" | grep '^ARGV=')" ;;
 esac
-# The switch is the way out: off means "fetch the way the client does", arguments untouched.
+# Turning off the WebFetch switch removes only that key: the picker rows still ride the same
+# merged --settings payload.
 "$BIN" plugin claudecode.webfetch-preflight off >/dev/null 2>&1
 OUT="$("$BIN" claude --profile=ds 2>"$SANDBOX/wf3.err")"
+SETTINGS="$(settings_json "$(echo "$OUT" | command grep '^ARGV=')")"
+echo "$SETTINGS" | python3 -c '
+import json,sys
+s=json.load(sys.stdin)
+assert "skipWebFetchPreflight" not in s, s
+assert s.get("modelPicker"), s
+' >/dev/null 2>&1 \
+  && ok "webfetch-preflight off: only that key disappears, modelPicker stays" \
+  || bad "webfetch-preflight off should keep modelPicker only, got: $SETTINGS"
+# Both switches off: no --settings at all (the client's own behavior).
+"$BIN" plugin claudecode.model-picker off >/dev/null 2>&1
+OUT="$("$BIN" claude --profile=ds 2>"$SANDBOX/wf4.err")"
 case "$(echo "$OUT" | grep '^ARGV=')" in
-  *"--settings"*) bad "switch off, but the launcher still appended --settings" ;;
-  *) ok "switch off: no --settings, the client's own behavior" ;;
+  *"--settings"*) bad "both switches off, but the launcher still appended --settings" ;;
+  *) ok "both switches off: no --settings, the client's own behavior" ;;
 esac
+# A non-pinned launch lists every profile's concrete models plus provider-declared models.
 "$BIN" plugin claudecode.webfetch-preflight on >/dev/null 2>&1
+"$BIN" plugin claudecode.model-picker on >/dev/null 2>&1
+OUT="$("$BIN" claude 2>"$SANDBOX/wf5.err")"
+SETTINGS="$(settings_json "$(echo "$OUT" | command grep '^ARGV=')")"
+echo "$SETTINGS" | python3 -c '
+import json,sys
+s=json.load(sys.stdin)
+models=[o.get("model") for o in (s.get("modelPicker") or {}).get("options",[])]
+for m in ("deepseek-flash","glm-4-plus","glm-4.5-air","rev-model","glm-4.6"):
+    assert m in models, (m, models)
+' >/dev/null 2>&1 \
+  && ok "picker lists concrete profile models and provider-declared models" \
+  || bad "picker row set incomplete: $SETTINGS"
+
+echo; echo "== 6b. Model-name resolution: pick any model by name, abbreviated, or fuzzy =="
+# Every request below is a normal Anthropic-dialect call to the proxy with a concrete model name
+# a session picker could send. The upstream's recorded model key is the proof of routing.
+model_route() {
+  RESETUP
+  curl -s -o "$SANDBOX/mr.out" -w '%{http_code}' -X POST \
+    "http://127.0.0.1:$PROXY_PORT/a/claude/v1/messages" \
+    -H 'Content-Type: application/json' \
+    -d "{\"model\":\"$1\",\"max_tokens\":16,\"messages\":[{\"role\":\"user\",\"content\":\"hi\"}]}"
+  echo -n " "
+  curl -s "http://127.0.0.1:$UP_PORT/__mock/requests" | python3 -c '
+import json,sys
+r=json.load(sys.stdin)
+print(r[-1]["body"].get("model") if r else "NO_REQUEST")'
+}
+check "exact name routes as before" "$(model_route deepseek-flash)" "200 deepseek-flash"
+check "case-insensitive name resolves" "$(model_route DeepSeek-Flash)" "200 deepseek-flash"
+check "abbreviated name (prefix) resolves to normal tier's model" "$(model_route deepseek)" "200 deepseek-flash"
+check "fuzzy name (subsequence) resolves" "$(model_route dsf)" "200 deepseek-flash"
+check "provider alias picks the provider's main model" "$(model_route glm)" "200 glm-4-plus"
+check "provider-declared model routes directly to that provider" "$(model_route glm-4.6)" "200 glm-4.6"
+CODE=$(curl -s -o "$SANDBOX/mr_amb.out" -w '%{http_code}' -X POST \
+  "http://127.0.0.1:$PROXY_PORT/a/claude/v1/messages" \
+  -H 'Content-Type: application/json' \
+  -d '{"model":"glm-4","max_tokens":16,"messages":[{"role":"user","content":"hi"}]}')
+check "ambiguous fragment fails closed with 404" "$CODE" "404"
+case "$(cat "$SANDBOX/mr_amb.out")" in
+  *ambiguous*glm-4-plus*glm-4.5-air*) ok "the ambiguity names the candidate models" ;;
+  *) bad "ambiguous 404 should list candidates: $(cat "$SANDBOX/mr_amb.out")" ;;
+esac
+case "$(tail -80 "$NEWGATE_HOME/newgate.log")" in
+  *"matched deepseek-flash"*) ok "a fuzzy match is logged (not silent)" ;;
+  *) bad "the log does not record the fuzzy match" ;;
+esac
 
 echo; echo "== 7. thinking mode round one (the starting point of the client block-stripping scenario) =="
 curl -sf "http://127.0.0.1:$UP_PORT/__mock/reset" -X POST >/dev/null

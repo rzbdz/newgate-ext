@@ -70,3 +70,28 @@ heavy > normal > mid > light
 客户端扩展可以通过 Config capability 注册额外 role，例如 OMO 的 intra-agent
 槽位。Config component 拥有 registry；Store 每次加载快照时刷新动态定义。
 注册返回 Release，组件停止后不会残留。
+
+## 6. 用具体模型名请求（模糊匹配与 provider 声明）
+
+请求的 `model` 除了档位名（以及动态 role 键），也可以是具体模型名。解析顺序：
+
+1. **档位名 / 动态 role 键**：照旧走该 role 的候选链；
+2. **具体模型**：对配置里的全部已知模型做匹配——profile 里的绑定（按优先级、
+   当前 profile 优先）加上 provider 在 `providers.json` 的 `models` 数组里声明的
+   模型。逐级尝试：精确 → 忽略大小写 → 去分隔符归一化 → `provider/model` 前缀
+   → provider 别名（例如 `ds`）→ 边界前缀/后缀（`deepseek`、`6.3-astra`、`sol`）
+   → 词元包含 → 子串 → 模糊（小编辑距离/有序子序列，例如 `dsf`、`deepsek`；
+   长度 ≥ 3 才启用，至少 3 个字符才会做编辑距离）；
+3. 匹配到的模型**放在所属档位链的链头**，随后沿该档位链 fallback（与过去
+   用真实模型名请求的行为一致）；若该模型只被某个 provider 的 `models` 声明、
+   没绑定在任何 profile 里，则**直接**路由到声明它的 provider（只会在声明同一
+   模型名的 provider 之间 fallback，不改变模型语义）；
+4. 若多个不同模型在同一最高匹配级别上打平，**不猜**：返回 404 并列出候选，
+   提示用完整名字（或 `provider/model`）；
+5. `provider/model` 写法把搜索限制在该 provider 上；该 provider 不提供这个名字
+   时 fail-closed，不会悄悄换到别家同名模型。显式 `--profile`（`/p/<name>`）时
+   只能使用该 profile 的绑定，provider 声明但未绑定的模型不会被解析。
+
+匹配到的是非精确写法时，代理会在日志里写一行 `model <输入> matched <模型>
+(<方式>)`（不静默）；provider 声明但未绑定的模型也会单独记一行。是否可用仍按
+熔断/禁用/探活等运行时事实判断：模型可用时优先它，不可用时沿所属档位链 fallback。

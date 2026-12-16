@@ -210,7 +210,21 @@ type Agent struct {
 	// (see the distribution's modules/claudecode); the kernel only guarantees that a launch
 	// through newgate goes through this hook. Passthrough launches (NEWGATE_DISABLE=1) do
 	// not, deliberately: the user asked for the client as it is.
-	LaunchArgs func(passthrough []string) (args []string, note string)
+	LaunchArgs func(passthrough []string, ctx LaunchContext) (args []string, note string)
+}
+
+// LaunchContext is the per-invocation state the launcher knows when it asks LaunchArgs.
+//
+// Why a struct rather than more positional arguments: the hook belongs to a client module,
+// and the things the launcher knows that a hook might need are "how this invocation is
+// configured" facts that will grow; naming them keeps every caller readable and lets a hook
+// ignore what it does not care about.
+type LaunchContext struct {
+	// Profile is the profile this invocation is pinned to (--profile / NEWGATE_PROFILE /
+	// NEWGATE_PRESET), empty when the session follows the configured default chain. A pinned
+	// session may only use that profile's bindings, so a client that lists available models
+	// at launch has to know this to avoid showing choices the proxy would refuse.
+	Profile string
 }
 
 // AgentFacts are a contributor's **runtime facts** about its own client:

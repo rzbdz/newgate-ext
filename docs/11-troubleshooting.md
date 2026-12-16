@@ -243,8 +243,9 @@ Codex 0.155.1 会把工具树放在 `input[]` 的 `additional_tools` 项中，�
 意味着你抓的每个域名都会被送到 Anthropic。
 
 客户端留了门：设置项 `skipWebFetchPreflight: true` 让它跳过这次查询。newgate 在**启动
-Claude Code 时**追加一段 argv：`--settings '{"skipWebFetchPreflight":true}'`，不改用户
-任何文件（`newgate off claude` 之后什么都不剩）。
+Claude Code 时**在 argv 最前放一段 `--settings '{"skipWebFetchPreflight":true,…}'`，
+不改用户任何文件（`newgate off claude` 之后什么都不剩）。同一段 payload 还会带上
+`modelPicker` 行（见 `docs/07-clients-runtime.md` §2.1 与下一节）。
 
 排查顺序：
 
@@ -253,7 +254,27 @@ Claude Code 时**追加一段 argv：`--settings '{"skipWebFetchPreflight":true}
 2. **你自己传了 `--settings`**：重复的 `--settings` 是**整份替换而不是合并**（实测
    2.1.332：后一份赢，前一份的键全丢），所以两者不能共存。newgate 不会替你挑，它
    在 stderr 上明说 `WebFetch will fail: you already passed --settings…`——把
-   `"skipWebFetchPreflight": true` 加进你自己的那份即可；
+   `"skipWebFetchPreflight": true`（以及需要时的 `"modelPicker"`）加进你自己的
+   那份即可；
 3. 用 `newgate claude`（或 argv0 直呼 `claude`）启动才经过这层；`NEWGATE_DISABLE=1`
    是故意直通、不注入的，那时 WebFetch 回到客户端原样。
+
+## 12. Claude Code 的 `/model` 里看不到配置的模型
+
+`/model` 的内置行来自档位槽位 env，具体模型行来自启动器注入的 `modelPicker`
+设置（每次启动时按当前配置快照计算，合并进 argv 最前的 `--settings`，与 WebFetch
+的跳过键共用一段 payload）。看不到具体模型时按顺序检查：
+
+1. `newgate plugin claudecode` 看 `claudecode.model-picker` 是否被关掉；再确认
+   `providers.json` / `mappings/*.kv` 里确实有具体模型（provider 的 `models`
+   声明和 profile 绑定都会列出来；与档位同名的模型留给内置行）；
+2. **你自己传了 `--settings`**：重复的 `--settings` 整份替换，启动器会保留你的
+   参数并在 stderr 提示；把你自己的 `modelPicker` 写进那份 `--settings`；
+3. 显式 `--profile=xx` 只会列出该 profile 绑定的模型，不会列出 provider 声明的
+   未绑定模型；不带 `--profile` 才会列全部；
+4. 选择器里选中的名字会原样发回代理；代理按
+   `docs/04-configuration.md` §6 解析（支持大小写、缩写、`provider/model`、模糊
+   匹配）。若输入同时匹配多个不同模型，代理返回 404 并列出候选；日志里有
+   `model … matched …` 行。若模型没有绑定在任何 profile，只有 provider 的
+   `models` 声明过它，代理会直接路由到该 provider（不改变模型语义）。
 
