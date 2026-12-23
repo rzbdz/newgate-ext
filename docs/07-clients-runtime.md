@@ -36,10 +36,14 @@ provider/model（精确、忽略大小写、缩写、`provider/model`、模糊�
 
 开关：`newgate plugin claudecode` 里的 `claudecode.model-picker`（出厂开）控制
 选择器行，`claudecode.webfetch-preflight` 控制 WebFetch 跳过；两者独立，关掉一个
-另一个仍留在同一段 `--settings` 里。若用户自己已经传了 `--settings`，重复的
-`--settings` 是整份替换而非合并，启动器保持用户参数不动并在 stderr 说明冲突；
-把 `"modelPicker"`（以及需要时的 `"skipWebFetchPreflight": true`）加进自己的
-`--settings` 即可。
+另一个仍留在同一段 `--settings` 里。launch 期的 `--settings` 通道由
+`modules/claudecode/launchsettings.go` 统一管理：各功能只贡献自己的键。
+
+若调用方自己已经传了 `--settings`（例如 Orca 的模型探测工具会传
+`--settings '{"disableAllHooks":true}'`，Orca 的 GUI 会话也带自己的 settings）：当那份值
+是**内联 JSON 对象**时，启动器把 `skipWebFetchPreflight` / `modelPicker` **合并**进那个
+对象——调用方显式写的键优先，其余键原样保留；只有值不是内联 JSON（文件路径、无法解析）
+时才保持调用方参数不动，并在 stderr 说明冲突、给出需要手加的键。
 
 ## 3. OpenCode
 

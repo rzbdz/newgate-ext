@@ -85,7 +85,7 @@ func Agent() *agentapi.Agent {
 		AutoCompactCap:   400000,
 		// WebFetch's domain lookup cannot happen behind a third-party upstream (see
 		// st-webfetch.go for the measurement and the reasoning).
-		LaunchArgs: skipPreflight,
+		LaunchArgs: settingsLaunchArgs,
 		UnsetEnv: []string{
 			"ANTHROPIC_API_KEY",
 			"ANTHROPIC_MODEL",

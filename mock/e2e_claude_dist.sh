@@ -295,16 +295,42 @@ assert "deepseek-flash" in models, models
 assert "glm-4-plus" not in models, ("pinned ds picker should not list glm models", models)
 ' >/dev/null 2>&1   && ok "settings carry skipWebFetchPreflight and a picker scoped to the pinned profile" \
   || bad "settings missing the WebFetch skip or the pinned picker rows: $SETTINGS"
-# A user's own --settings cannot be merged with ours (repeated --settings: the last one wins
-# wholesale, measured on 2.1.332), so the arguments are left alone and the conflict is **said**.
-# "Silently losing WebFetch" and "silently dropping the user's settings" are both worse than a note.
-OUT="$("$BIN" claude --profile=ds --settings '{"theme":"dark"}' 2>"$SANDBOX/wf2.err")"
-grep -q 'you already passed --settings' "$SANDBOX/wf2.err" \
-  && ok "a user --settings is reported, not silently displaced" \
-  || bad "the user's --settings conflict was not reported"
+# A user's (or a driver tool's, e.g. Orca's model probe) inline --settings JSON is merged:
+# our keys are added where absent, the user's own keys survive and win on conflict. Repeated
+# --settings would replace wholesale, so the merge happens inside the single existing flag.
+OUT="$("$BIN" claude --profile=ds --settings '{"theme":"dark","disableAllHooks":true}' 2>"$SANDBOX/wf2.err")"
+ARGV_LINE="$(echo "$OUT" | command grep '^ARGV=')"
+echo "$ARGV_LINE" | python3 -c '
+import json, sys
+line = sys.stdin.read().rstrip("\n")
+if line.startswith("ARGV="):
+    line = line[5:]
+if line.startswith("--settings "):
+    line = line[len("--settings "):]
+obj, _ = json.JSONDecoder().raw_decode(line)
+assert obj.get("theme") == "dark", obj
+assert obj.get("disableAllHooks") is True, obj
+assert obj.get("skipWebFetchPreflight") is True, obj
+mp = obj.get("modelPicker") or {}
+models = [o.get("model") for o in mp.get("options", [])]
+assert "deepseek-flash" in models, models
+assert "glm-4-plus" not in models, ("pinned ds picker should not list glm models", models)
+' >/dev/null 2>&1 \
+  && ok "user inline --settings is merged: their keys kept, skipWebFetchPreflight and modelPicker added" \
+  || bad "user --settings was not merged correctly: $ARGV_LINE"
+if [ -s "$SANDBOX/wf2.err" ] && grep -q 'already passed --settings' "$SANDBOX/wf2.err"; then
+  bad "mergeable inline --settings should not emit a conflict note"
+else
+  ok "no conflict note for a merged inline --settings"
+fi
+# A non-JSON --settings (a file path) cannot be merged: it is left alone and the conflict is said.
+OUT="$("$BIN" claude --profile=ds --settings /tmp/not-json.json 2>"$SANDBOX/wf2b.err")"
+grep -q 'you already passed --settings' "$SANDBOX/wf2b.err" \
+  && ok "a file-path --settings conflict is reported" \
+  || bad "the user's file-path --settings conflict was not reported"
 case "$(echo "$OUT" | grep '^ARGV=')" in
-  *"{\"theme\":\"dark\"}"*) ok "the user's --settings is left in place" ;;
-  *) bad "the user's --settings was rewritten: $(echo "$OUT" | grep '^ARGV=')" ;;
+  *"/tmp/not-json.json"*) ok "the user's file-path --settings is left in place" ;;
+  *) bad "the user's file-path --settings was rewritten: $(echo "$OUT" | grep '^ARGV=')" ;;
 esac
 # Turning off the WebFetch switch removes only that key: the picker rows still ride the same
 # merged --settings payload.

@@ -6,6 +6,7 @@ import (
 	"github.com/rzbdz/newgate-ext/modules/config/domain"
 	"github.com/rzbdz/newgate-ext/modules/config/resolve"
 	"github.com/rzbdz/newgate-ext/modules/config/store"
+	"github.com/rzbdz/newgate-ext/modules/pluginmanager"
 	i18n "github.com/rzbdz/newgate/lib/i18n"
 )
 
@@ -43,6 +44,34 @@ import (
 // Factory **on**: showing the configured models is the point of this distribution; turning it
 // off keeps only the built-in tier rows (e.g. when a user wants a smaller picker).
 const SwitchModelPicker = "claudecode.model-picker"
+
+// ModelPickerSettingsKey is the settings key for the in-session model picker rows.
+const ModelPickerSettingsKey = "modelPicker"
+
+// pickerSwitch is this feature's switch point, for Switches() to register.
+func pickerSwitch() pluginmanager.Switch {
+	return pluginmanager.Switch{
+		Path:  SwitchModelPicker,
+		Title: i18n.T("Model picker: list every configured model", nil),
+		Why: i18n.T("turned off, Claude Code's /model picker only shows its built-in tier rows "+
+			"and never the concrete models in your profiles or providers", nil),
+		Danger:  pluginmanager.DangerSafe,
+		Default: true,
+	}
+}
+
+// modelPickerSetting returns this feature's launch --settings entry, or ok=false when the
+// switch is off or the config has no concrete models to list.
+func modelPickerSetting(st *domain.State, pinnedProfile string) (settingsEntry, bool) {
+	if pluginmanager.Off(st, SwitchModelPicker) {
+		return settingsEntry{}, false
+	}
+	mp := modelPickerFromConfig(pinnedProfile)
+	if mp == nil {
+		return settingsEntry{}, false
+	}
+	return settingsEntry{Key: ModelPickerSettingsKey, Value: mp}, true
+}
 
 // modelPickerSettings is Claude Code's `modelPicker` settings value (client schema names
 // stay untranslated: they are the protocol).

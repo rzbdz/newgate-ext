@@ -252,10 +252,11 @@ Claude Code 时**在 argv 最前放一段 `--settings '{"skipWebFetchPreflight":
 1. `newgate plugin claudecode` 看 `webfetch-preflight` 是不是被关掉了——关掉就等于
    还原客户端自己的行为（每次抓取都问一次），WebFetch 也就会照常失败；
 2. **你自己传了 `--settings`**：重复的 `--settings` 是**整份替换而不是合并**（实测
-   2.1.332：后一份赢，前一份的键全丢），所以两者不能共存。newgate 不会替你挑，它
-   在 stderr 上明说 `WebFetch will fail: you already passed --settings…`——把
-   `"skipWebFetchPreflight": true`（以及需要时的 `"modelPicker"`）加进你自己的
-   那份即可；
+   2.1.332：后一份赢，前一份的键全丢）。当那份值是内联 JSON 对象（Orca 的探测与 GUI
+   会话就是如此）时，newgate 把 `"skipWebFetchPreflight": true`（以及需要时的
+   `"modelPicker"`）**合并**进去，你自己显式写的键优先；只有值是文件路径或不是 JSON
+   时合并不了，才会在 stderr 上明说 `WebFetch will fail: you already passed --settings…`，
+   把这两个键加进你自己的那份即可；
 3. 用 `newgate claude`（或 argv0 直呼 `claude`）启动才经过这层；`NEWGATE_DISABLE=1`
    是故意直通、不注入的，那时 WebFetch 回到客户端原样。
 

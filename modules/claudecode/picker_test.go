@@ -55,7 +55,7 @@ func pickerOf(t *testing.T, args []string) *modelPickerSettings {
 func TestModelPickerListsConfiguredModels(t *testing.T) {
 	testkit.Sandbox(t)
 	writeConfig(t)
-	args, note := skipPreflight(nil, launchCtx())
+	args, note := settingsLaunchArgs(nil, launchCtx())
 	if note != "" {
 		t.Fatalf("unexpected note: %q", note)
 	}
@@ -115,7 +115,7 @@ func TestModelPickerFollowsConfigLive(t *testing.T) {
 
 func mustLaunch(t *testing.T) []string {
 	t.Helper()
-	args, _ := skipPreflight(nil, launchCtx())
+	args, _ := settingsLaunchArgs(nil, launchCtx())
 	return args
 }
 
@@ -152,7 +152,7 @@ func TestModelPickerSwitchOffKeepsWebFetch(t *testing.T) {
 	writeConfig(t)
 	writeState(t, map[string]any{pluginmanager.StateKey: json.RawMessage(
 		`{"off":{"` + SwitchModelPicker + `":{}}}`)})
-	args, _ := skipPreflight(nil, launchCtx())
+	args, _ := settingsLaunchArgs(nil, launchCtx())
 	if _, ok := settingsOf(t, args)[ModelPickerSettingsKey]; ok {
 		t.Error("picker switch off, but modelPicker is still in --settings")
 	}
@@ -162,7 +162,7 @@ func TestModelPickerSwitchOffKeepsWebFetch(t *testing.T) {
 
 	writeState(t, map[string]any{pluginmanager.StateKey: json.RawMessage(
 		`{"off":{"` + SwitchModelPicker + `":{},"` + SwitchWebFetchPreflight + `":{}}}`)})
-	args, note := skipPreflight(nil, launchCtx())
+	args, note := settingsLaunchArgs(nil, launchCtx())
 	if len(args) != 0 || note != "" {
 		t.Errorf("both switches off: no --settings and no note expected, got args=%v note=%q", args, note)
 	}
@@ -171,7 +171,7 @@ func TestModelPickerSwitchOffKeepsWebFetch(t *testing.T) {
 func TestModelPickerNoModelsAddsNothing(t *testing.T) {
 	testkit.Sandbox(t)
 	// No providers/profiles at all: WebFetch skip alone stays, no empty modelPicker object.
-	args, _ := skipPreflight(nil, launchCtx())
+	args, _ := settingsLaunchArgs(nil, launchCtx())
 	if _, ok := settingsOf(t, args)[ModelPickerSettingsKey]; ok {
 		t.Errorf("no configured models should add no modelPicker key, got %v", args)
 	}
@@ -187,7 +187,7 @@ func TestModelPickerPinnedProfileListsOnlyItsOwnBindings(t *testing.T) {
 		[]byte(`{"name":"extra","priority":20,"roles":{"light":"glm/glm-4.5-air"}}`), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	args, _ := skipPreflight(nil, agentapi.LaunchContext{Profile: "main"})
+	args, _ := settingsLaunchArgs(nil, agentapi.LaunchContext{Profile: "main"})
 	mp := pickerOf(t, args)
 	got := map[string]bool{}
 	for _, o := range mp.Options {
@@ -205,14 +205,31 @@ func TestModelPickerPinnedProfileListsOnlyItsOwnBindings(t *testing.T) {
 	}
 }
 
+func TestModelPickerMergeRespectsUserKeys(t *testing.T) {
+	testkit.Sandbox(t)
+	writeConfig(t)
+	// The user's own modelPicker wins; ours is not merged over it.
+	args, note := settingsLaunchArgs([]string{"--settings", `{"modelPicker":{"replaceBuiltInOptions":true,"options":[{"model":"mine","label":"mine"}]}}`}, launchCtx())
+	if note != "" {
+		t.Fatalf("unexpected note: %q", note)
+	}
+	mp := pickerOf(t, args)
+	if !mp.ReplaceBuiltInOptions || len(mp.Options) != 1 || mp.Options[0].Model != "mine" {
+		t.Errorf("the user's explicit modelPicker must win, got %+v", mp)
+	}
+	if got := settingsOf(t, args)[SkipWebFetchPreflight]; got != true {
+		t.Errorf("missing keys should still be merged in: %v", got)
+	}
+}
+
 func TestModelPickerConflictNoteNamesIt(t *testing.T) {
 	testkit.Sandbox(t)
 	writeConfig(t)
-	args, note := skipPreflight([]string{"--settings", `{"theme":"dark"}`}, launchCtx())
+	args, note := settingsLaunchArgs([]string{"--settings", "/tmp/user-settings.json"}, launchCtx())
 	if note == "" || !strings.Contains(note, "modelPicker") {
-		t.Errorf("a user --settings conflict should mention modelPicker: %q", note)
+		t.Errorf("a file-path --settings conflict should mention modelPicker: %q", note)
 	}
-	if len(args) != 2 || args[1] != `{"theme":"dark"}` {
+	if len(args) != 2 || args[1] != "/tmp/user-settings.json" {
 		t.Fatalf("the user's --settings must be left alone: %v", args)
 	}
 }

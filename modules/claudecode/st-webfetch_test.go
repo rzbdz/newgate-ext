@@ -39,7 +39,7 @@ func settingsOf(t *testing.T, args []string) map[string]any {
 
 func TestWebFetchPreflightIsSkippedByDefault(t *testing.T) {
 	testkit.Sandbox(t)
-	args, note := skipPreflight([]string{"--resume", "abc"}, launchCtx())
+	args, note := settingsLaunchArgs([]string{"--resume", "abc"}, launchCtx())
 	if note != "" {
 		t.Fatalf("nothing to warn about, got %q", note)
 	}
@@ -58,7 +58,7 @@ func TestWebFetchPreflightIsSkippedByDefault(t *testing.T) {
 // which shape a call will take.
 func TestWebFetchPreflightGoesFirst(t *testing.T) {
 	testkit.Sandbox(t)
-	args, _ := skipPreflight([]string{"--resume", "abc"}, launchCtx())
+	args, _ := settingsLaunchArgs([]string{"--resume", "abc"}, launchCtx())
 	if len(args) < 2 || args[0] != "--settings" {
 		t.Fatalf("--settings should lead the command line: %v", args)
 	}
@@ -71,7 +71,7 @@ func TestWebFetchPreflightGoesFirst(t *testing.T) {
 // TestWebFetchPreflightDoesNotDoubleAdd: one flag, one value, whatever the user's arguments.
 func TestWebFetchPreflightDoesNotDoubleAdd(t *testing.T) {
 	testkit.Sandbox(t)
-	args, _ := skipPreflight([]string{"--verbosity", "debug"}, launchCtx())
+	args, _ := settingsLaunchArgs([]string{"--verbosity", "debug"}, launchCtx())
 	n := 0
 	for _, a := range args {
 		if a == "--settings" {
@@ -83,15 +83,66 @@ func TestWebFetchPreflightDoesNotDoubleAdd(t *testing.T) {
 	}
 }
 
-// TestWebFetchPreflightReportsConflict: when the user already passed --settings, ours would
-// either be displaced (silently losing the fix) or displace theirs. Neither is ours to
-// choose, so the arguments are left alone and a note tells the user what to add.
-func TestWebFetchPreflightReportsConflict(t *testing.T) {
+// TestWebFetchPreflightMergesIntoUserSettings: tools that drive Claude Code (Orca's model
+// probe, desktop sessions) always pass their own inline --settings JSON. Our keys must be
+// merged into that object instead of being dropped; keys the user wrote explicitly win.
+func TestWebFetchPreflightMergesIntoUserSettings(t *testing.T) {
 	testkit.Sandbox(t)
 	userArgs := []string{"--settings", `{"theme":"dark"}`}
-	args, note := skipPreflight(userArgs, launchCtx())
+	args, note := settingsLaunchArgs(userArgs, launchCtx())
+	if note != "" {
+		t.Fatalf("inline JSON --settings should be merged, got note %q", note)
+	}
+	m := settingsOf(t, args)
+	if got := m[SkipWebFetchPreflight]; got != true {
+		t.Errorf("%s = %v, want true (merged into the user's settings)", SkipWebFetchPreflight, got)
+	}
+	if got := m["theme"]; got != "dark" {
+		t.Errorf("the user's own keys must survive the merge: %v", m)
+	}
+	if len(args) != 2 || args[0] != "--settings" {
+		t.Fatalf("the user's single --settings must be rewritten in place: %v", args)
+	}
+}
+
+// TestModelPickerMergesIntoUserSettings: Orca's probe sends `--settings
+// '{"disableAllHooks":true}'`; the picker rows must be merged into it (and the user's
+// disableAllHooks kept), otherwise the GUI never sees concrete models.
+func TestModelPickerMergesIntoUserSettings(t *testing.T) {
+	testkit.Sandbox(t)
+	writeConfig(t)
+	args, note := settingsLaunchArgs([]string{"--settings", `{"disableAllHooks":true}`}, launchCtx())
+	if note != "" {
+		t.Fatalf("unexpected note: %q", note)
+	}
+	if len(args) != 2 || args[0] != "--settings" {
+		t.Fatalf("expected one rewritten --settings, got %v", args)
+	}
+	m := settingsOf(t, args)
+	if m["disableAllHooks"] != true {
+		t.Errorf("user's disableAllHooks must be kept: %v", m)
+	}
+	mp := pickerOf(t, args)
+	seen := map[string]bool{}
+	for _, o := range mp.Options {
+		seen[o.Model] = true
+	}
+	for _, want := range []string{"deepseek-flash", "glm-5.3"} {
+		if !seen[want] {
+			t.Errorf("merged picker is missing %q: %+v", want, mp.Options)
+		}
+	}
+}
+
+// TestWebFetchPreflightReportsConflict: when the user's --settings is not inline JSON
+// (a file path), it cannot be merged. The arguments are left alone and a note tells the
+// user what to add.
+func TestWebFetchPreflightReportsConflict(t *testing.T) {
+	testkit.Sandbox(t)
+	userArgs := []string{"--settings", "/tmp/user-settings.json"}
+	args, note := settingsLaunchArgs(userArgs, launchCtx())
 	if note == "" {
-		t.Fatal("a user --settings was passed; the conflict must be reported, not swallowed")
+		t.Fatal("a non-inline --settings was passed; the conflict must be reported, not swallowed")
 	}
 	if !strings.Contains(note, "skipWebFetchPreflight") {
 		t.Errorf("the note should name the exact setting to add, got %q", note)
@@ -99,7 +150,7 @@ func TestWebFetchPreflightReportsConflict(t *testing.T) {
 	if !strings.Contains(note, "newgate plugin") {
 		t.Errorf("the note should say how to turn it off, got %q", note)
 	}
-	if len(args) != 2 || args[0] != "--settings" || args[1] != `{"theme":"dark"}` {
+	if len(args) != 2 || args[0] != "--settings" || args[1] != "/tmp/user-settings.json" {
 		t.Fatalf("the user's own arguments must be left alone: %v", args)
 	}
 }
@@ -118,7 +169,7 @@ func TestWebFetchPreflightRespectsTheSwitch(t *testing.T) {
 	}
 	writeState(t, map[string]any{pluginmanager.StateKey: json.RawMessage(raw)})
 
-	args, note := skipPreflight([]string{"--resume", "abc"}, launchCtx())
+	args, note := settingsLaunchArgs([]string{"--resume", "abc"}, launchCtx())
 	if note != "" {
 		t.Errorf("switch off: no note expected, got %q", note)
 	}
