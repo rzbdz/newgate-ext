@@ -14,6 +14,24 @@ finished release.
 
 Nothing yet.
 
+## [0.11.2] - 2026-12-23
+
+### Fixed
+
+- **The Claude Code model picker now lists concrete models in Orca's GUI and other
+  tools that pass their own `--settings`.** Tools that drive Claude Code (Orca's
+  model-catalog probe sends `--settings '{"disableAllHooks":true}'`, Orca GUI
+  sessions carry their own settings payload) always pass a `--settings` flag.
+  newgate used to give up injecting `skipWebFetchPreflight` and `modelPicker`
+  whenever it saw one — only printing a note — so the GUI's model list showed just
+  the built-in tier rows while the terminal's `/model` picker (no `--settings`)
+  was complete. When the caller's `--settings` is an inline JSON object, newgate
+  now **merges** its keys into that object: the caller's explicit keys win, and
+  the rest of the arguments stay untouched. Only a non-JSON value (a file path)
+  falls back to the conflict note. The launch-settings mechanics moved out of the
+  WebFetch file into a shared `modules/claudecode/launchsettings.go`; WebFetch and
+  the model picker each own only their own key and switch.
+
 ## [0.11.1] - 2026-12-17
 
 ### Added
