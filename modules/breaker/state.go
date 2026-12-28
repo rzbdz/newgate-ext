@@ -205,7 +205,14 @@ func (b *table) Report(provider, model string, in Input) Result {
 		// a row conjured out of nowhere, its latency sample lands elsewhere
 		// (ranker), and state transitions can only happen on existing records.
 		if r := b.records[bindingKey(provider, model)]; r != nil {
-			b.succeedLocked(r, now)
+			if in.FallbackOff && !r.openedAt.IsZero() {
+				// Fallback off: no binding may stay delisted; a real success is enough to
+				// close it even inside the old quarantine (nothing is being steered anyway).
+				r.fails = 0
+				b.unsealLocked(r)
+			} else {
+				b.succeedLocked(r, now)
+			}
 		}
 		b.mu.Unlock()
 		return Result{Verdict: v}
@@ -221,6 +228,24 @@ func (b *table) Report(provider, model string, in Input) Result {
 	}
 
 	r := b.recordLocked(provider, model)
+	if in.FallbackOff {
+		// Fallback is off: the data plane will not try another candidate, so delisting this
+		// one cannot route around the failure -- it would only turn the upstream's real error
+		// (403/5xx) into a 503 and reject the client's own retries. Keep counting the failure
+		// as evidence (`newgate breaker` still shows who is failing) but never open the
+		// breaker, never run the pre-trip diagnostic, and never leave an old delisting in
+		// place (a binding admitted because fallback is off must not still read as tripped).
+		if !r.openedAt.IsZero() {
+			b.unsealLocked(r)
+		}
+		if r.bucket != v.Bucket {
+			r.bucket, r.fails = v.Bucket, 0
+		}
+		r.fails++
+		b.persistLocked()
+		b.mu.Unlock()
+		return Result{Verdict: v}
+	}
 	opened, needsVerify := b.failLocked(r, v.Bucket, now)
 	verify := b.verify
 	if !needsVerify {

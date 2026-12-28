@@ -32,6 +32,7 @@ import (
 	"sync/atomic"
 
 	"github.com/rzbdz/newgate-ext/modules/config/domain"
+	"github.com/rzbdz/newgate-ext/modules/gateway/gatewaystate"
 	gwpolicy "github.com/rzbdz/newgate-ext/modules/gateway/policy"
 	i18n "github.com/rzbdz/newgate/lib/i18n"
 )
@@ -56,10 +57,10 @@ type plane struct {
 	// tests that never install one, and a log line is never worth a panic.
 	logf func(format string, args ...any)
 
-	// paused records whether the last Admit saw the switch off, so "turned off just now" is one
-	// transition rather than a write on every request. Atomic because Admit runs on every
-	// request's chain build, from many goroutines.
-	paused atomic.Bool
+	// bypassed records whether the last Admit saw steering turned off (the pause switch or
+	// fallback off), so "turned off just now" is one transition rather than a write on every
+	// request. Atomic because Admit runs on every request's chain build, from many goroutines.
+	bypassed atomic.Bool
 }
 
 // stateOf reads the snapshot, tolerating "not installed yet" (assembly-time calls in tests).
@@ -112,20 +113,33 @@ func (p *plane) Admit(provider, model string) (bool, string) {
 	// would be a lie while the table still says tripped: the transition therefore also discards
 	// the delistings, once, on the request that first sees the switch off.
 	//
-	// The cost on the hot path is one atomic bool plus (while paused) one JSON parse of this
+	// The same holds while fallback is off: without a next candidate the breaker cannot steer
+	// anything, it would only gate requests that should go straight to the upstream and let
+	// the client retry its real error. Delistings from before the switch was flipped are
+	// discarded once (the ledger keeps counting), and every binding is admitted.
+	//
+	// The cost on the hot path is one atomic bool plus (while bypassed) one JSON parse of this
 	// module's own state section, the same read every other switch does.
-	if paused(p.stateOf()) {
-		if p.paused.CompareAndSwap(false, true) {
+	st := p.stateOf()
+	pausedNow := paused(st)
+	fallbackOff := gatewaystate.FallbackOff(st)
+	if pausedNow || fallbackOff {
+		if p.bypassed.CompareAndSwap(false, true) {
 			if n := p.t.DiscardOpen(); n > 0 && p.logf != nil {
 				// `%s`, not `%d`: the count goes through i18n.T's placeholders, so a `%` in a
 				// translation cannot deform the line (same rule as the error outlet above).
-				p.logf("%s", i18n.T("[breaker] paused: {n} delistings cleared (network trouble?), "+
-					"every binding is admitted until the switch is turned back on", i18n.A{"n": n}))
+				if fallbackOff {
+					p.logf("%s", i18n.T("[breaker] fallback is off: {n} delistings cleared, "+
+						"every binding is admitted until fallback is turned back on", i18n.A{"n": n}))
+				} else {
+					p.logf("%s", i18n.T("[breaker] paused: {n} delistings cleared (network trouble?), "+
+						"every binding is admitted until the switch is turned back on", i18n.A{"n": n}))
+				}
 			}
 		}
 		return true, ""
 	}
-	p.paused.Store(false)
+	p.bypassed.Store(false)
 	if p.t.Available(provider, model) {
 		return true, ""
 	}
@@ -155,7 +169,9 @@ func (p *plane) Rank(provider, model string, contextBytes int) int {
 // records together, at the cost that it makes a network request during the **pre-trip diagnostic**
 // (up to 16s) -- the data plane has always called it this way, see verifyProbeAttempts.
 func (p *plane) Judge(in gwpolicy.Outcome) gwpolicy.Verdict {
-	res := p.t.Report(in.Provider, in.Model, input(in))
+	bi := input(in)
+	bi.FallbackOff = gatewaystate.FallbackOff(p.stateOf())
+	res := p.t.Report(in.Provider, in.Model, bi)
 
 	if in.Kind == gwpolicy.Succeeded {
 		// The success outcome **also** goes through Report: a success after the cooldown expired is
@@ -267,6 +283,11 @@ func (p *plane) Observe(in gwpolicy.Outcome) {
 // are exactly the same names today as yesterday; only where they are produced changed, from
 // "the forwarding path calls Health" to "the forwarding path merges policy self-reports".
 func (p *plane) Doc() map[string]json.RawMessage {
+	// With fallback off nothing is delisted (see Admit and Report); make the status document
+	// agree immediately, even before the first request after the switch is flipped.
+	if gatewaystate.FallbackOff(p.stateOf()) {
+		p.t.DiscardOpen()
+	}
 	raw, err := json.Marshal(p.t.Snapshot())
 	if err != nil {
 		// Everything Snapshot returns is scalars and fixed-length arrays, so Marshal cannot fail;
@@ -288,6 +309,11 @@ func (p *plane) Doc() map[string]json.RawMessage {
 // A **good** conclusion is still authoritative and unseals on the spot -- a real success cannot
 // be manufactured by sniffing.
 func (p *plane) ObserveProbes(obs []gwpolicy.ProbeObservation) []gwpolicy.ProbeAck {
+	// With fallback off nothing is delisted (see Admit and Report); a probe conclusion that
+	// arrives before the first request must not keep an old delisting alive either.
+	if gatewaystate.FallbackOff(p.stateOf()) {
+		p.t.DiscardOpen()
+	}
 	out := make([]gwpolicy.ProbeAck, 0, len(obs))
 	for _, o := range obs {
 		grade, opened := p.t.RecordProbe(o.Provider, o.Model, o.Status, o.ContextBytes,
@@ -348,6 +374,16 @@ func (p *plane) BindEnv(env gwpolicy.Env) {
 			"(continuing with in-memory state): {err}", i18n.A{"err": err}))
 	})
 	p.t.SetVerifier(env.Probe)
+	// A health.json from an earlier run may still hold delistings. With fallback off none of
+	// them may gate the next request, and `newgate breaker` must not show tripped rows that
+	// are already being admitted; clear them at startup.
+	if gatewaystate.FallbackOff(env.State()) {
+		p.bypassed.Store(true)
+		if n := p.t.DiscardOpen(); n > 0 {
+			env.Logf("%s", i18n.T("[breaker] fallback is off: {n} delistings cleared, "+
+				"every binding is admitted until fallback is turned back on", i18n.A{"n": n}))
+		}
+	}
 }
 
 // --- Naming of the observation surface -----------------------------------

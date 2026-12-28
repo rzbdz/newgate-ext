@@ -596,6 +596,10 @@
       "reviewed": true,
       "text": "没有终端的话，按这几步手动做："
     },
+    "[breaker] fallback is off: {n} delistings cleared, every binding is admitted until fallback is turned back on": {
+      "reviewed": true,
+      "text": "[breaker] fallback 已关：清掉 {n} 条摘牌记录，fallback 打开之前所有 binding 都放行"
+    },
     "[breaker] paused: {n} delistings cleared (network trouble?), every binding is admitted until the switch is turned back on": {
       "reviewed": true,
       "text": "[breaker] 已暂停：清掉 {n} 条摘牌记录（网络问题？），开关打开之前所有 binding 都放行"

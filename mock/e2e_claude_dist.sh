@@ -802,6 +802,48 @@ r=json.load(sys.stdin)
 print(r[-1]["body"].get("model") if r else "NO_REQUEST")')
 check "after recovery it goes through the binding of the named profile" "$GOT" "rev-model"
 
+# 4) fallback off: the breaker must not gate requests or delist bindings; the upstream's real
+# error goes back verbatim and the client retries itself. The rev binding was just unsealed by
+# the successful probe above; turn fallback off and hammer it with real failures (rev's fake
+# upstream is down again after the kill below).
+kill "$REVIVE_PID" 2>/dev/null || true
+wait "$REVIVE_PID" 2>/dev/null || true
+"$BIN" fallback off >/dev/null 2>&1
+for i in 1 2 3; do
+  CODE=$(curl -s -o "$SANDBOX/fboff_$i.out" -w '%{http_code}' -X POST \
+    "http://127.0.0.1:$PROXY_PORT/a/claude/p/rev/v1/messages" \
+    -H 'Content-Type: application/json' \
+    -d '{"model":"rev-model","max_tokens":16,"messages":[{"role":"user","content":"hi"}]}' || true)
+  check "fallback off, request $i: the pinned profile's real connection error is returned (502)" "$CODE" "502"
+done
+BRK="$("$BIN" breaker 2>&1)"
+case "$BRK" in
+  *"0 tripped"*) ok "fallback off: repeated failures did not trip the breaker" ;;
+  *) bad "fallback off tripped a binding: $BRK" ;;
+esac
+# The named request must still reach the upstream (not get a 503 from a delisted candidate).
+N_REV=$(curl -s -o /dev/null -w '%{http_code}' -X POST \
+  "http://127.0.0.1:$PROXY_PORT/a/claude/p/rev/v1/messages" \
+  -H 'Content-Type: application/json' \
+  -d '{"model":"rev-model","max_tokens":16,"messages":[{"role":"user","content":"hi"}]}')
+if [ "$N_REV" = "503" ]; then
+  bad "fallback off: a retry was gated with 503 by the breaker"
+else
+  ok "fallback off: a retry is not gated by the breaker (got $N_REV)"
+fi
+# Control: turn fallback back on and prove the breaker still works (the same failures delist).
+"$BIN" fallback on >/dev/null 2>&1
+for i in 1 2; do
+  curl -s -o /dev/null -X POST "http://127.0.0.1:$PROXY_PORT/a/claude/p/rev/v1/messages" \
+    -H 'Content-Type: application/json' \
+    -d '{"model":"rev-model","max_tokens":16,"messages":[{"role":"user","content":"hi"}]}' || true
+done
+BRK="$("$BIN" breaker 2>&1)"
+case "$BRK" in
+  *"1 tripped"*) ok "fallback on: real failures trip the binding again" ;;
+  *) bad "fallback on: real failures did not trip the binding: $BRK" ;;
+esac
+
 echo
 echo "result: $PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]

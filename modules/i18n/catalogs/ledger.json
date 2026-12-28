@@ -1318,6 +1318,11 @@
     "Who goes through newgate": {},
     "Why it exists": {},
     "Without one, do the same steps by hand:": {},
+    "[breaker] fallback is off: {n} delistings cleared, every binding is admitted until fallback is turned back on": {
+      "args": [
+        "n"
+      ]
+    },
     "[breaker] health table read/write failed (continuing with in-memory state): {err}": {
       "args": [
         "err"

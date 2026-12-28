@@ -154,6 +154,10 @@ reasoning 校验，反过来也探不到依赖长上下文的故障）。
 - **请求形状**：永不摘牌，只累加计数——它出现在第二段里，说明有 400 被挡住了
   但上游没被摘（见 §1）。
 
+**fallback 关闭时不会熔断**：`newgate fallback off` 时失败只记账不摘牌（旧摘牌
+也会清掉），上游的 403/5xx 原样返回、由工具自己 retry；`newgate breaker` 仍会
+看到失败数，但不会有 tripped 行。想要熔断生效就把 `newgate fallback on` 打开。
+
 `newgate metrics` 的 `breaker.skipped.shape_error` 是同一件事的计数器。
 
 **「明明能用却被摘了」还有第三种可能：诊断探活也没救回来。** 连续失败到阈值时

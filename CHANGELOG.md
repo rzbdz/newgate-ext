@@ -14,6 +14,21 @@ finished release.
 
 Nothing yet.
 
+## [0.11.3] - 2026-12-28
+
+### Fixed
+
+- **With fallback off, the breaker no longer gates requests, so tools can retry.**
+  `newgate fallback off` (or a pinned profile with fallback off) leaves no next
+  candidate to switch to. The health table used to delist the binding anyway,
+  turning the upstream's real 403/5xx into a 503 and rejecting the client's own
+  retries (`newgate breaker` showed e.g. `codex-troy/gpt-6.3-astra` half-open).
+  While fallback is off, failures are still recorded in the ledger as evidence
+  but never trip the breaker, the pre-trip diagnostic is skipped, any existing
+  delistings are cleared, and every binding stays admitted — the request goes
+  straight to the upstream and returns its real error. With fallback on (the
+  default) breaker behavior is unchanged.
+
 ## [0.11.2] - 2026-12-23
 
 ### Fixed

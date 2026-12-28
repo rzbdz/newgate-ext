@@ -99,6 +99,10 @@ type Input struct {
 	IsLast bool
 	// FallbackOn400 is the chain.fallback_on_400 switch.
 	FallbackOn400 bool
+	// FallbackOff is the global fallback switch being off (gateway.fallback=false). With no
+	// fallback there is no alternative candidate to steer to, so failures are still counted
+	// as evidence but must never trip the breaker (see Report).
+	FallbackOff bool
 
 	// Shape: a registered shape detector matched (filled by Report; Classify only reads it).
 	Shape bool
