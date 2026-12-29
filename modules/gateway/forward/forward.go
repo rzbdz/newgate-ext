@@ -836,17 +836,20 @@ func (s *Server) forwardCountTokens(w http.ResponseWriter, r *http.Request,
 }
 
 // pinnedProfile is the profile this call may not leave: the one named in the URL (`/p/<name>`),
-// or -- before any of this existed -- the chain head whenever fallback is off.
+// or, whenever fallback is off, the chain head of the agent (the active profile).
 //
-// The second half is the 2026-11-19 fix. `newgate fallback off` used to mean only "truncate the
-// chain to its head after building it", and that cannot express "do not leave this profile":
+// The fallback-off half is the 2026-11-19 fix. `newgate fallback off` used to mean only "truncate
+// the chain to its head after building it", and that cannot express "do not leave this profile":
 // when every candidate of the head profile was delisted by the health table, the builder walked
 // into the next profile and the truncation happily kept **that** head. The user asked for
-// claude, had fallback off, and got DeepSeek with no error anywhere -- reported on 2026-11-19,
-// and the reason the resolver can only be told about it here: this is the only place that knows
-// both the URL and the switch.
+// claude, had fallback off, and got DeepSeek with no error anywhere -- reported on 2026-11-19.
 //
-// It returns "" when neither applies, which the resolver treats as "no pin".
+// The pin itself is decided in the resolver (resolve.Opts.FallbackOff for tier chains,
+// resolveConcrete for a concrete model name: the user picked a model, not a profile -- the
+// 2026-12-29 incident). This function only answers the **display/error** question of which
+// profile the call was pinned to; the missing-profile guard (2026-11-25) lives in BuildChain.
+//
+// It returns "" when neither applies.
 func pinnedProfile(tgt Target, st *domain.State) string {
 	if tgt.Profile != "" {
 		return tgt.Profile
@@ -859,30 +862,15 @@ func pinnedProfile(tgt Target, st *domain.State) string {
 	return ""
 }
 
-// pinnedProfileFor is pinnedProfile with one guard: never pin to a profile that is not in the
-// snapshot.
-//
-// Why (2026-11-25): with `newgate fallback off`, a broken (or unreadable) default profile used
-// to pin every chain to a name that did not exist. The resolver then had an empty candidate set
-// and answered "no usable candidate" for every request -- one unparseable file, every agent down.
-// When the named profile is absent, not pinning is the fail-open answer: the chain falls back to
-// whatever profiles did load, and the log shows the skip.
-func pinnedProfileFor(tgt Target, st *domain.State, profiles []*domain.Profile) string {
-	if tgt.Profile != "" {
-		// An explicit /p/<name> is the user's own words. If that profile is missing the resolver
-		// answers with an empty chain and its skip reasons -- never silently serve another profile.
-		return tgt.Profile
-	}
-	name := pinnedProfile(tgt, st) // only the fallback-off chain head can come back here
-	if name == "" {
-		return ""
-	}
+// profileExists says whether the profile named by fallback off is really in the snapshot; the
+// resolver fails open (does not pin) when it is not, so the error path must agree (2026-11-25).
+func profileExists(profiles []*domain.Profile, name string) bool {
 	for _, p := range profiles {
-		if p.Name == name {
-			return name
+		if p != nil && p.Name == name {
+			return true
 		}
 	}
-	return ""
+	return false
 }
 
 // mainLoopHead is the main-loop tier (normal) chain head (with the full provider record).
@@ -1072,11 +1060,12 @@ func (s *Server) handleProxy(w http.ResponseWriter, r *http.Request) {
 	}
 	if routeTier != "" {
 		opts := resolve.Opts{
-			Active:    active,
-			Available: s.Filters.Admit,
-			Rank:      func(provider, model string) int { return s.Filters.Rank(provider, model, len(body)) },
-			MaxSteps:  st.Chain.Attempts(),
-			Pinned:    pinnedProfileFor(tgt, st, profiles),
+			Active:      active,
+			Available:   s.Filters.Admit,
+			Rank:        func(provider, model string) int { return s.Filters.Rank(provider, model, len(body)) },
+			MaxSteps:    st.Chain.Attempts(),
+			Pinned:      tgt.Profile,
+			FallbackOff: gatewaystate.FallbackOff(st),
 		}
 		var rs []resolve.Step
 		applied := false
@@ -1122,13 +1111,32 @@ func (s *Server) handleProxy(w http.ResponseWriter, r *http.Request) {
 			// tier, with the named model first (docs/04-configuration.md) -- this backs
 			// "the tool UI shows real model names" and the in-session model picker.
 			resolution = resolve.ResolveRequestFull(inModel, norm, active, profiles, snap.Providers, resolve.Opts{
-				Active:    active,
-				Agent:     tgt.TaskCreate,
-				Available: s.Filters.Admit,
-				Rank:      func(provider, model string) int { return s.Filters.Rank(provider, model, len(body)) },
-				MaxSteps:  st.Chain.Attempts(),
-				Pinned:    pinnedProfileFor(tgt, st, profiles),
+				Active:      active,
+				Agent:       tgt.TaskCreate,
+				Available:   s.Filters.Admit,
+				Rank:        func(provider, model string) int { return s.Filters.Rank(provider, model, len(body)) },
+				MaxSteps:    st.Chain.Attempts(),
+				Pinned:      tgt.Profile,
+				FallbackOff: gatewaystate.FallbackOff(st),
 			})
+			// A concrete model resolved under fallback off lives in its own profile (the user
+			// picked a model, not a profile); report that profile as the chain's profile so the
+			// log and X-Newgate-Profile name who served, not the agent's active profile.
+			if gatewaystate.FallbackOff(st) && tgt.Profile == "" && len(resolution.Steps) > 0 &&
+				resolution.MatchedProfile != "" {
+				active = resolution.MatchedProfile
+			}
+			// The delivered chain must never carry a different model than the concrete name the
+			// client sent when fallback is off or the profile is pinned (2026-12-29: picked
+			// claude-opus-5-6, served deepseek). Belt and suspenders behind the resolver: drop
+			// the request loudly if the first step is ever another model.
+			if steps := resolution.Steps; len(steps) > 0 && resolution.Matched != "" &&
+				(tgt.Profile != "" || gatewaystate.FallbackOff(st)) && steps[0].Binding.Model != resolution.Matched {
+				s.fail(w, 503, i18n.T(
+					"model {model} was resolved to {other} instead; refusing to send a different model",
+					i18n.A{"model": resolution.Matched, "other": steps[0].Binding.String()}))
+				return
+			}
 			steps, skips, tier = resolution.Steps, resolution.Skips, resolution.Tier
 			if resolution.Matched != "" && resolution.MatchKind != "" && resolution.MatchKind != "exact" {
 				s.logf("[proxy] %s", i18n.T(
@@ -1230,7 +1238,22 @@ func (s *Server) handleProxy(w http.ResponseWriter, r *http.Request) {
 				i18n.A{"model": norm, "candidates": formatKnownModels(resolution.Ambiguous)}))
 			return
 		}
-		if pin := pinnedProfile(tgt, st); pin != "" {
+		if pin := pinnedProfile(tgt, st); pin != "" && (tgt.Profile != "" || profileExists(profiles, pin)) {
+			if gatewaystate.FallbackOff(st) && tgt.Profile == "" && resolution.Matched != "" {
+				// A concrete model named with fallback off is **not** restricted to the active
+				// profile (it may live in another profile); when it was recognized but none of
+				// its own candidates are usable right now, say that, without claiming the active
+				// profile was supposed to serve it (2026-12-29: the user picked claude-opus-5-6
+				// while the active profile was ds and got DeepSeek instead).
+				where := active
+				if resolution.MatchedProfile != "" {
+					where = resolution.MatchedProfile
+				}
+				s.fail(w, 503, i18n.T(
+					"model {model} has no usable candidate under profile {profile} right now; fallback is off, so it will not be replaced by another model; run `newgate tier {tier}` to see why each candidate was skipped",
+					i18n.A{"model": norm, "profile": where, "tier": tier}))
+				return
+			}
 			reason := "run `newgate tier " + tier + "` to see why each candidate was skipped"
 			if gatewaystate.FallbackOff(st) {
 				// Deliberately **not** naming any concrete strategy or switch here: the data plane

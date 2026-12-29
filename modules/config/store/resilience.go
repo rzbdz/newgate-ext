@@ -21,8 +21,8 @@ package store
 //     watcher reloads), and the problem is reported loudly;
 //   - with nothing to fall back to, the profile is simply absent — and the resolver's
 //     head-pinning no longer pins a chain to a profile that does not exist (see
-//     forward.pinnedProfileFor), so "fallback off" cannot turn one broken file into an
-//     empty chain for every agent.
+//     resolve.BuildChain's Opts.FallbackOff guard), so "fallback off" cannot turn one broken
+//     file into an empty chain for every agent.
 
 import (
 	"encoding/json"

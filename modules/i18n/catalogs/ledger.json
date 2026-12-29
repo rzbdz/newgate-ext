@@ -2778,6 +2778,13 @@
         "model"
       ]
     },
+    "model {model} has no usable candidate under profile {profile} right now; fallback is off, so it will not be replaced by another model; run `newgate tier {tier}` to see why each candidate was skipped": {
+      "args": [
+        "model",
+        "profile",
+        "tier"
+      ]
+    },
     "model {model} is ambiguous: {candidates}; use one of the full names": {
       "args": [
         "candidates",
@@ -2801,6 +2808,12 @@
       "args": [
         "model",
         "tiers"
+      ]
+    },
+    "model {model} was resolved to {other} instead; refusing to send a different model": {
+      "args": [
+        "model",
+        "other"
       ]
     },
     "models": {},

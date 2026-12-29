@@ -54,8 +54,12 @@ type RequestResolution struct {
 	Matched      string
 	MatchKind    string
 	ProviderHint string
-	DeclaredOnly bool
-	Ambiguous    []KnownModel
+	// MatchedProfile is the profile the matched concrete model is bound in ("" for a
+	// provider-declared-only model). The forwarding error path uses it to say *where* an
+	// unavailable named model lives instead of blaming the active profile.
+	MatchedProfile string
+	DeclaredOnly   bool
+	Ambiguous      []KnownModel
 }
 
 // ResolveRequest resolves the model field the client sent into a fallback chain.
@@ -95,26 +99,32 @@ func ResolveRequest(model string, active string, profiles []*domain.Profile,
 // that NormalizeRole would strip; model is the normalized value the rest of the pipeline uses.
 func ResolveRequestFull(raw, model string, active string, profiles []*domain.Profile,
 	provs *domain.Providers, o Opts) RequestResolution {
+	// The active profile the request is for is the chain head for this call; keep both readings
+	// of it aligned so BuildChain's fallback-off pin sees the same profile as resolveConcrete.
+	o.Active = effectiveActive(active, o.Active)
 
 	// A tier name or a module-contributed dynamic role key (omo-sisyphus and such)
 	// -- all "roles", taking the same chain-building path. Only when it cannot be
 	// told whether it is a role does it count as a concrete model name (see below).
 	if domain.IsKnownRole(model) {
+		// BuildChain applies the fallback-off pin itself (Opts.FallbackOff); a concrete
+		// model name takes the other half of that rule in resolveConcrete below.
 		steps, skips := BuildChain(model, profiles, provs, o)
 		return RequestResolution{Steps: steps, Skips: skips, Tier: model}
 	}
 
-	known := KnownModels(profiles, provs, effectiveActive(active, o.Active), o.Agent)
+	known := KnownModels(profiles, provs, o.Active, o.Agent)
 	res := MatchModel(raw, model, known)
 	if len(res.Ambiguous) > 0 {
 		return RequestResolution{Ambiguous: res.Ambiguous}
 	}
 	if res.Found {
 		m := res.Match
-		steps, skips, tier, found := resolveConcrete(m.Model, m.ProviderHint, active, profiles, provs, o)
+		steps, skips, tier, matchedProfile, found := resolveConcrete(m.Model, m.ProviderHint, active, profiles, provs, o)
 		if found {
 			return RequestResolution{Steps: steps, Skips: skips, Tier: tier,
-				Matched: m.Model, MatchKind: m.Kind, ProviderHint: m.ProviderHint}
+				Matched: m.Model, MatchKind: m.Kind, ProviderHint: m.ProviderHint,
+				MatchedProfile: matchedProfile}
 		}
 		// The model may only be declared in a provider's `models` list, not bound in any
 		// profile's role chain. Route it directly to a provider that offers that exact model.
@@ -139,8 +149,9 @@ func ResolveRequestFull(raw, model string, active string, profiles []*domain.Pro
 	// The model universe was built from the resolved profiles; if it missed something the
 	// exact reverse lookup can still recognize it (e.g. a binding whose name normalizes
 	// differently). This keeps the exact behavior independent of fuzzy matching.
-	if steps, skips, tier, found := resolveConcrete(model, "", active, profiles, provs, o); found {
-		return RequestResolution{Steps: steps, Skips: skips, Tier: tier, Matched: model, MatchKind: "exact"}
+	if steps, skips, tier, matchedProfile, found := resolveConcrete(model, "", active, profiles, provs, o); found {
+		return RequestResolution{Steps: steps, Skips: skips, Tier: tier, Matched: model,
+			MatchKind: "exact", MatchedProfile: matchedProfile}
 	}
 	return RequestResolution{}
 }
@@ -160,13 +171,28 @@ func effectiveActive(active, optActive string) string {
 // chain and returns that tier's usable chain (fallback is for exactly this). This is the
 // 2026-11-04 behavior preserved for every spelling, exact or fuzzy.
 func resolveConcrete(model, providerHint string, active string,
-	profiles []*domain.Profile, provs *domain.Providers, o Opts) ([]Step, []Skip, string, bool) {
+	profiles []*domain.Profile, provs *domain.Providers, o Opts) ([]Step, []Skip, string, string, bool) {
 
 	// The reverse lookup **cannot be done on the truncated chain**: the named
 	// model may come after maxAttempts, and truncating first would judge it
 	// "unknown". So build the whole chain here, move the head, then truncate.
 	search := o
 	search.MaxSteps = 0
+	// With fallback off but no explicit profile pin, a concrete model name may live in any
+	// profile (the user picked a model, not a profile): do not let BuildChain pin this search
+	// to the active profile. The returned chain's head is still checked below.
+	search.FallbackOff = false
+	// With fallback off (no explicit /p/<name>), the chain stops at the named model: the
+	// tier's tail is not a fallback list here, it is other models. Keep only the named model,
+	// so `len(steps) == 1` means "only that model". An empty result (names are the only thing
+	// kept, so it cannot be empty when found) is handled by the strict check below.
+	capToNamed := func(steps []Step, idx int) []Step {
+		steps = moveToFront(steps, idx)
+		if o.FallbackOff && o.Pinned == "" {
+			return steps[:1]
+		}
+		return steps
+	}
 	type built struct {
 		role  string
 		steps []Step
@@ -177,9 +203,10 @@ func resolveConcrete(model, providerHint string, active string,
 	for _, role := range roles {
 		steps, skips := BuildChain(role, profiles, provs, search)
 		if idx := indexOfBinding(steps, model, providerHint); idx >= 0 {
-			steps = moveToFront(steps, idx)
+			matchedProfile := steps[idx].Profile
+			steps = capToNamed(steps, idx)
 			steps, skips = capSteps(steps, skips, o.MaxSteps)
-			return steps, skips, role, true
+			return steps, skips, role, matchedProfile, true
 		}
 		// This tier's usable chain right now (already capped by chain length);
 		// when the reverse lookup fails, it may have to be handed back as is.
@@ -199,19 +226,51 @@ func resolveConcrete(model, providerHint string, active string,
 	// being unavailable does not mean the whole tier chain has no usable candidate; fallback is
 	// for exactly this. Only when it is truly not recognized at all does it return tier == "".
 	ident := o
-	ident.Available, ident.Rank, ident.Disabled, ident.MaxSteps = nil, nil, nil, 0
+	ident.Available, ident.Rank, ident.Disabled, ident.MaxSteps, ident.FallbackOff = nil, nil, nil, 0, false
 	// The pin comes off here too: this pass asks "does any profile of the config bind this
 	// name", and if it does, what comes back is `tried[i]` -- the chain built **under** the pin,
 	// i.e. empty with the "pinned to profile X" skips. That is the right story: the name exists,
 	// this call may not use it.
 	ident.Pinned = ""
+	// Under a pin or with fallback off, the named model may only be served by **that model**.
+	// Returning the tier's chain when it no longer carries the name replaces the user's pick
+	// with another model of the same tier (2026-12-29: naming claude-opus-5-6 with the active
+	// profile ds returned ds:smt-deepseek/deepseek-flash). When tried[i] lacks the name, report
+	// it as recognized but unusable (nil steps + the skips), so the caller says why.
+	strict := o.Pinned != "" || o.FallbackOff
 	for i, role := range roles {
 		steps, _ := BuildChain(role, profiles, provs, ident)
-		if indexOfBinding(steps, model, providerHint) >= 0 {
-			return tried[i].steps, tried[i].skips, tried[i].role, true
+		if idx := indexOfBinding(steps, model, providerHint); idx >= 0 {
+			out := tried[i].steps
+			if strict && !headMatches(out, model, providerHint) {
+				// Keep the skips built under the restriction (they say why the named model's
+				// own binding was not usable), not the pin-skip noise.
+				out = nil
+			}
+			return out, tried[i].skips, tried[i].role, steps[idx].Profile, true
 		}
 	}
-	return nil, nil, "", false
+	return nil, nil, "", "", false
+}
+
+// headMatches reports whether the chain head is exactly the named model (and provider, when
+// the request named one). Under a pin / fallback-off the chain is truncated to its head, so a
+// chain whose head is another model is a substitution, not a resolution.
+func headMatches(steps []Step, model, providerName string) bool {
+	if len(steps) == 0 || steps[0].Binding.Model != model {
+		return false
+	}
+	return providerName == "" || steps[0].Binding.Provider == providerName
+}
+
+// hasProfile reports whether the config snapshot contains a profile with this name.
+func hasProfile(profiles []*domain.Profile, name string) bool {
+	for _, p := range profiles {
+		if p != nil && p.Name == name {
+			return true
+		}
+	}
+	return false
 }
 
 // roleSearchOrder is realNameRoleOrder followed by any module-contributed role keys found in

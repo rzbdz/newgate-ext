@@ -319,3 +319,9 @@ newgate 在 `claudecode` 模块里注册 `claude-websearch` 插件（`st-websear
    匹配）。若输入同时匹配多个不同模型，代理返回 404 并列出候选；日志里有
    `model … matched …` 行。若模型没有绑定在任何 profile，只有 provider 的
    `models` 声明过它，代理会直接路由到该 provider（不改变模型语义）。
+5. **选了模型却跑成另一个模型**（2026-12-29 修过）：`newgate fallback off` 时，
+   点名的具体模型只要自己的绑定可用就路由到它自己的 profile（即便活动 profile 是
+   另一个，例如活动 ds 选了 `claude` 的 `claude-opus-5-6`）；它不可用时返回 503
+   并写明模型与 profile，不会用 ds 的同档位模型顶替。先用 `newgate status` 看
+   `fallback=off`，再用日志里的 `route: … -> profile:provider/model` 和
+   `X-Newgate-Profile` 核对实际命中的 profile。

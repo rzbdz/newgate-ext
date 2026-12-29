@@ -210,3 +210,78 @@ func TestResolveRequest_IsRoleIsExact(t *testing.T) {
 		t.Fatal("deepseek-chat is not a tier name")
 	}
 }
+
+// ---------- concrete model under fallback off / pin (2026-12-29) ----------
+
+// The 2026-12-29 incident: a Claude Code session whose active profile was ds sent
+// claude-opus-5-6 (picked in the /model picker, bound in profile claude), and with
+// `newgate fallback off` it was answered by ds:smt-deepseek/deepseek-flash.
+//
+// Fallback off pins a **tier** chain to the active profile (a delisted head fails loudly);
+// a concrete model name is the user's pick -- it must resolve to that model (wherever it is
+// bound), or to nothing with skips explaining why -- never to another model of the same tier.
+func fallbackOffRig() ([]*domain.Profile, *domain.Providers) {
+	ps := []*domain.Profile{
+		{Name: "ds", Priority: prio(10), Roles: map[string]domain.Candidates{
+			"heavy": one("smt-deepseek", "deepseek-flash"),
+			"mid":   one("smt-deepseek", "deepseek-flash"),
+			"light": one("smt-deepseek", "deepseek-flash")}},
+		{Name: "claude", Priority: prio(20), Roles: map[string]domain.Candidates{
+			"heavy": one("smt-claude", "claude-opus-5-6"),
+			"mid":   one("smt-claude", "claude-opus-5-6"),
+			"light": one("smt-claude", "claude-sonnet-5-6")}},
+	}
+	provs := mkProvs("smt-deepseek", "smt-claude")
+	return ps, provs
+}
+
+func TestResolveRequest_FallbackOffConcreteModelInOtherProfile(t *testing.T) {
+	ps, provs := fallbackOffRig()
+	r := resolveOne(t, "claude-opus-5-6", ps, provs,
+		Opts{Active: "ds", FallbackOff: true})
+	if len(r.Steps) != 1 || r.Steps[0].String() != "claude:smt-claude/claude-opus-5-6" {
+		t.Fatalf("picking claude-opus-5-6 with fallback off must route to that model, got %v (skips %v)",
+			names(r.Steps), r.Skips)
+	}
+	if r.Tier != "mid" {
+		t.Errorf("tier = %q, want mid (realNameRoleOrder prefers mid)", r.Tier)
+	}
+}
+
+func TestResolveRequest_FallbackOffConcreteModelUnavailableNeverSubstitutes(t *testing.T) {
+	ps, provs := fallbackOffRig()
+	// The named model is declared unavailable; the active profile's mid model is usable.
+	deny := func(provider, model string) (bool, string) {
+		if model == "claude-opus-5-6" {
+			return false, "circuit open"
+		}
+		return true, ""
+	}
+	r := resolveOne(t, "claude-opus-5-6", ps, provs,
+		Opts{Active: "ds", FallbackOff: true, Available: deny})
+	if len(r.Steps) != 0 {
+		t.Fatalf("the named model is unavailable and fallback is off: must not substitute another model, got %v",
+			names(r.Steps))
+	}
+	if r.Tier != "mid" {
+		t.Errorf("the model is still recognized (tier mid), got %q", r.Tier)
+	}
+	found := false
+	for _, sk := range r.Skips {
+		if sk.Kind == SkipUnavailable && strings.Contains(sk.Reason, "circuit open") {
+			found = true
+		}
+	}
+	if !found {
+		t.Errorf("the reason the named model was skipped must be reported, got %+v", r.Skips)
+	}
+}
+
+func TestResolveRequest_FallbackOffTierStaysInActiveProfile(t *testing.T) {
+	ps, provs := fallbackOffRig()
+	// A tier request is pinned to the active profile: ds defines mid; claude's model must not join.
+	r := resolveOne(t, "mid", ps, provs, Opts{Active: "ds", FallbackOff: true})
+	if len(r.Steps) != 1 || r.Steps[0].String() != "ds:smt-deepseek/deepseek-flash" {
+		t.Fatalf("fallback off tier request must stay in the active profile, got %v", names(r.Steps))
+	}
+}

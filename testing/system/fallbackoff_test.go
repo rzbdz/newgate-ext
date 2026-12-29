@@ -2,6 +2,7 @@ package system_test
 
 import (
 	"net/http"
+	"strings"
 	"testing"
 	"time"
 
@@ -89,5 +90,29 @@ func TestFallbackOnStillTripsTheBreaker(t *testing.T) {
 	if !tripped {
 		t.Errorf("with fallback on, repeated failures on upstream-a/model-medium should have tripped it; snapshot=%+v",
 			h.Breaker().Snapshot())
+	}
+}
+
+// TestFallbackOffConcreteModelRoutesToTheModelThatWasPicked: the 2026-12-29 incident at the
+// system layer. A session's active profile is cheap and fallback is off; the client sends a
+// concrete model name that is bound in another profile (expensive.mid = model-large). The
+// request must reach model-large -- before the fix fallback-off pinned the resolver to cheap
+// and answered with cheap's mid model (model-medium) instead.
+func TestFallbackOffConcreteModelRoutesToTheModelThatWasPicked(t *testing.T) {
+	h := system.Start(t)
+	setFallback(t, false)
+
+	h.Upstream.Reset()
+	resp := h.Post("/a/claude/v1/messages", anthropicBody("model-large"))
+	body := system.ReadBody(t, resp)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("status = %d, want 200; body=%s\n%s", resp.StatusCode, body, h.Logs())
+	}
+	if got := lastUpstreamModel(t, h); got != "model-large" {
+		t.Errorf("the picked model was not routed: upstream received %q, want model-large (the name the client sent)\n%s",
+			got, h.Logs())
+	}
+	if got := resp.Header.Get("X-Newgate-Route"); !strings.Contains(got, "model-large") {
+		t.Errorf("X-Newgate-Route = %q, want it to name model-large", got)
 	}
 }

@@ -1784,6 +1784,14 @@
       "reviewed": true,
       "text": "模型 {model} 被 provider 声明过，但此刻没有任何声明它的 provider 有可用候选；已跳过：{skips}"
     },
+    "model {model} has no usable candidate under profile {profile} right now; fallback is off, so it will not be replaced by another model; run `newgate tier {tier}` to see why each candidate was skipped": {
+      "reviewed": true,
+      "text": "模型 {model} 在 profile {profile} 下此刻没有可用候选；fallback 已关，不会换成别的模型；跑 `newgate tier {tier}` 看每个候选被跳过的原因"
+    },
+    "model {model} was resolved to {other} instead; refusing to send a different model": {
+      "reviewed": true,
+      "text": "模型 {model} 被解析成了 {other}；拒绝发送另一个模型"
+    },
     "module dynamic role, not an omo slot": {
       "reviewed": true,
       "text": "模块动态角色，非 omo 槽位"

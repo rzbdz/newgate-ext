@@ -233,3 +233,30 @@ func TestModelPickerConflictNoteNamesIt(t *testing.T) {
 		t.Fatalf("the user's --settings must be left alone: %v", args)
 	}
 }
+
+// TestModelPickerFollowsFallbackOff: with `newgate fallback off` a concrete model picked in
+// the picker still resolves to that model even when its profile is not the active one (the
+// 2026-12-29 incident), so the picker must keep listing every profile's concrete models.
+// `--profile` (explicit pin) still restricts the list to that profile's bindings.
+func TestModelPickerFollowsFallbackOff(t *testing.T) {
+	testkit.Sandbox(t)
+	writeConfig(t)
+	// A second profile whose model is not in the active (main) profile.
+	if err := os.WriteFile(filepath.Join(os.Getenv("NEWGATE_HOME"), "mappings", "extra.json"),
+		[]byte(`{"name":"extra","priority":20,"roles":{"mid":"glm/glm-4.5-air"}}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	// fallback off in state.json's gateway section.
+	writeState(t, map[string]any{"gateway": map[string]any{"fallback": false}})
+	mp := pickerOf(t, mustLaunch(t))
+	has := map[string]bool{}
+	for _, o := range mp.Options {
+		has[o.Model] = true
+	}
+	if !has["glm-4.5-air"] {
+		t.Errorf("fallback off: a model bound in another profile must stay listed (it is routable): %+v", mp.Options)
+	}
+	if !has["deepseek-flash"] {
+		t.Errorf("active profile's model missing: %+v", mp.Options)
+	}
+}

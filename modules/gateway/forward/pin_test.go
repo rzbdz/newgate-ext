@@ -46,15 +46,26 @@ func (d denyBinding) Rank(provider, model string, _ int) int { return policy.Neu
 
 // pinRig is this test's scene: two profiles + two fake upstreams.
 type pinRig struct {
-	srv    *Server
-	dir    string
-	logs   *syncBuffer
-	front  *httptest.Server
-	hitsA  *int64
-	hitsDS *int64
+	srv        *Server
+	dir        string
+	logs       *syncBuffer
+	front      *httptest.Server
+	hitsA      *int64
+	hitsDS     *int64
+	hitsClaude *int64
+	upA        *httptest.Server
+	upDS       *httptest.Server
+	upClaude   *httptest.Server
 }
 
 func newPinRig(t *testing.T) *pinRig {
+	t.Helper()
+	return newPinRigDeny(t, denyBinding{provider: "ds", model: "deepseek-flash", reason: "circuit open"})
+}
+
+// newPinRigDeny is newPinRig with the one admitter's denied binding chosen by the caller (the
+// registry allows only one admitter).
+func newPinRigDeny(t *testing.T, deny denyBinding) *pinRig {
 	t.Helper()
 
 	dir := t.TempDir()
@@ -86,6 +97,14 @@ func newPinRig(t *testing.T) *pinRig {
 	}))
 	t.Cleanup(upDS.Close)
 
+	var hC int64
+	upClaude := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		atomic.AddInt64(&hC, 1)
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"ok":true}`)
+	}))
+	t.Cleanup(upClaude.Close)
+
 	providers := map[string]interface{}{
 		"providers": map[string]interface{}{
 			"a":  map[string]string{"base_url": upA.URL, "api_key": "sk-a"},
@@ -104,19 +123,24 @@ func newPinRig(t *testing.T) *pinRig {
 	thinkcache.Default = thinkcache.New(32<<20, 0)
 
 	srv, logs := newLoggingTestServer()
-	if _, err := srv.Filters.Register(denyBinding{
-		provider: "ds", model: "deepseek-flash", reason: "circuit open"}); err != nil {
+	if _, err := srv.Filters.Register(deny); err != nil {
 		t.Fatalf("registering the admission policy: %v", err)
 	}
 	front := httptest.NewServer(http.HandlerFunc(srv.handleProxy))
 	t.Cleanup(front.Close)
-	return &pinRig{srv: srv, dir: dir, logs: logs, front: front, hitsA: &hA, hitsDS: &hDS}
+	return &pinRig{srv: srv, dir: dir, logs: logs, front: front, hitsA: &hA, hitsDS: &hDS, hitsClaude: &hC,
+		upA: upA, upDS: upDS, upClaude: upClaude}
 }
 
 func (r *pinRig) post(t *testing.T, path string) (int, string) {
 	t.Helper()
+	return r.postModel(t, path, "deepseek-flash")
+}
+
+func (r *pinRig) postModel(t *testing.T, path, model string) (int, string) {
+	t.Helper()
 	resp, err := http.Post(r.front.URL+path, "application/json",
-		strings.NewReader(`{"model":"deepseek-flash","messages":[{"role":"user","content":"hi"}]}`))
+		strings.NewReader(`{"model":"`+model+`","messages":[{"role":"user","content":"hi"}]}`))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -221,5 +245,69 @@ func writeFile(t *testing.T, dir, rel, body string) {
 	}
 	if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// TestFallbackOffConcreteModelInOtherProfile: the 2026-12-29 incident as a test.
+//
+// The session's active profile is ds and fallback is off; the client sends a concrete
+// model name (claude-opus-5-6) that is bound in profile claude, not in ds. Before the fix
+// the resolver returned ds's mid chain (smt-deepseek/deepseek-flash) -- the user picked one
+// model and the upstream served another. Now the request must go to the named model.
+func TestFallbackOffConcreteModelInOtherProfile(t *testing.T) {
+	rig := newPinRig(t)
+	// A claude profile with a concrete model of its own, and fallback off with ds active.
+	writeFile(t, rig.dir, "mappings/claude.kv", "mid=smt-claude/claude-opus-5-6\nheavy=smt-claude/claude-opus-5-6\n")
+	writeFile(t, rig.dir, "providers.json", `{"providers":{
+		"a":{"base_url":"`+rig.upA.URL+`","api_key":"sk-a"},
+		"ds":{"base_url":"`+rig.upDS.URL+`","api_key":"sk-ds"},
+		"smt-claude":{"base_url":"`+rig.upClaude.URL+`","api_key":"sk-c"}
+	}}`)
+	writeFile(t, rig.dir, "state.json",
+		`{"default_profile":"ds","chain":{"max_attempts":5},"gateway":{"fallback":false}}`)
+
+	code, body := rig.postModel(t, "/a/claude/v1/messages", "claude-opus-5-6")
+	if code != 200 {
+		t.Fatalf("a concrete model bound in another profile must route to it with fallback off; got %d %q\n%s",
+			code, body, rig.logs.String())
+	}
+	if got := atomic.LoadInt64(rig.hitsClaude); got != 1 {
+		t.Errorf("claude profile upstream hit %d times, want 1", got)
+	}
+	if n := atomic.LoadInt64(rig.hitsDS); n != 0 {
+		t.Errorf("the named model was bound in claude, not ds: ds upstream must not be hit, got %d", n)
+	}
+}
+
+// TestFallbackOffConcreteModelUnavailableNotSubstituted: the same scene, but the named model's
+// binding is unavailable. Fallback off means "do not swap": the request fails with a 503 naming
+// the model, never silently served by ds's mid model.
+func TestFallbackOffConcreteModelUnavailableNotSubstituted(t *testing.T) {
+	// Pull the named binding (as the breaker would); ds's deepseek-flash stays usable.
+	rig := newPinRigDeny(t, denyBinding{provider: "smt-claude", model: "claude-opus-5-6", reason: "circuit open"})
+	writeFile(t, rig.dir, "mappings/claude.kv", "mid=smt-claude/claude-opus-5-6\n")
+	writeFile(t, rig.dir, "providers.json", `{"providers":{
+		"a":{"base_url":"`+rig.upA.URL+`","api_key":"sk-a"},
+		"ds":{"base_url":"`+rig.upDS.URL+`","api_key":"sk-ds"},
+		"smt-claude":{"base_url":"`+rig.upClaude.URL+`","api_key":"sk-c"}
+	}}`)
+	writeFile(t, rig.dir, "state.json",
+		`{"default_profile":"ds","chain":{"max_attempts":5},"gateway":{"fallback":false}}`)
+	code, body := rig.postModel(t, "/a/claude/v1/messages", "claude-opus-5-6")
+	if code != 503 {
+		t.Fatalf("the named model is unavailable with fallback off: 503 expected, got %d %q\n%s",
+			code, body, rig.logs.String())
+	}
+	if n := atomic.LoadInt64(rig.hitsDS); n != 0 {
+		t.Errorf("the named model must not be replaced by ds's mid model, but ds was hit %d times", n)
+	}
+	if n := atomic.LoadInt64(rig.hitsA); n != 0 {
+		t.Errorf("the named model must not be replaced by another profile's model, but a was hit %d times", n)
+	}
+	if !strings.Contains(body, "claude-opus-5-6") || !strings.Contains(body, "profile claude") {
+		t.Errorf("the error should name the model and the profile it is bound in: %q", body)
+	}
+	if !strings.Contains(rig.logs.String(), "circuit open") {
+		t.Errorf("the skip reason must stay in the log, log:\n%s", rig.logs.String())
 	}
 }

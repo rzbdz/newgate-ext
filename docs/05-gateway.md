@@ -193,6 +193,15 @@ Route headers 和日志记录实际 profile、链和最终 provider/model。Fall
 钉住了，代理原来只是没据此动手。所以点名的运行现在如实报链头自己的错，而不是悄悄
 从别人那儿拿个 200——那正是最坏的形状：配置显示 glm、界面显示 glm、实际跑的是 ds。
 
+**`fallback off` 与点名的差别（2026-12-29）**：`fallback off` 是**全局**开关，不
+表示「客户端点名的具体模型可以被换成当前 profile 的同档位模型」。它关掉的是「换人
+/换模型」：档位请求钉在活动 profile；而具体模型名（`/model` picker 里选的那一行）
+按它自己绑定的 profile 直接命中（见 `docs/04-configuration.md` §6 第 6 条），
+找不到可用候选就 503，不拿同档位的别的模型顶替。此前的实现把 `fallback off` 当成
+全局 pin，活动 profile 是 ds 时选了 `claude` profile 里的模型，解析第二步返回的是
+ds 的 mid 链（`deepseek-flash`）——用户选了 claude，实际跑的是 deepseek，而日志
+一路报成功。
+
 实现上，被点名的 profile 是**唯一**参与建链的那一份（2026-11-04 起）：只在解析后
 截断不够——被点名 profile 自己的候选全被摘掉时（熔断/禁用），链头已经是别人的
 profile，截断留下的恰好是「静默换到别人」。收敛放在建链前，截断只负责同一份

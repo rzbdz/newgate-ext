@@ -32,7 +32,10 @@ Haiku），不会发现第三方模型 id。启动器在每次启动时按**当�
 任何文件，也不需要重启守护进程：下一次会话启动就会看到最新模型。选中一行时客户端
 把该 `model` 字符串发回代理，由 `docs/04-configuration.md` §6 的名字解析落到
 provider/model（精确、忽略大小写、缩写、`provider/model`、模糊匹配）。每行附带
-来源说明（`provider · 档位 tier` 或 `provider · declared model`）。
+来源说明（`provider · 档位 tier` 或 `provider · declared model`）。行按当前配置快照
+生成：所有 profile 的绑定加上 provider `models` 声明（去重），`newgate fallback off`
+时也一样——此时选中某行仍会路由到该模型自己的 profile（见 `docs/04-configuration.md`
+§6 第 6 条）。
 
 开关：`newgate plugin claudecode` 里的 `claudecode.model-picker`（出厂开）控制
 选择器行，`claudecode.webfetch-preflight` 控制 WebFetch 跳过；两者独立，关掉一个

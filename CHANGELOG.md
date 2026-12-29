@@ -14,6 +14,28 @@ finished release.
 
 Nothing yet.
 
+## [0.11.4] - 2026-12-30
+
+### Fixed
+
+- **Picking a concrete model in Claude Code's `/model` picker with `newgate fallback off`
+  no longer silently runs on another model.** With fallback off, the active profile was
+  pinned for every request; when a session whose active profile was `ds` picked a model
+  bound in another profile (e.g. `claude-opus-5-6`, bound in `claude`), the resolver's
+  fallback lookup returned `ds`'s mid chain — `smt-deepseek/deepseek-flash` — so the
+  user picked Claude and the upstream served DeepSeek, with every log line reporting
+  success. Now a concrete model name (the user picked a *model*, not a profile) routes
+  to that model's own profile even with fallback off, and when that model has no usable
+  candidate the request fails with a 503 naming the model and its profile instead of
+  being replaced. Tier requests keep the fallback-off pin to the active profile, and
+  explicit `--profile` pins keep their existing semantics. The forward path also
+  refuses, loudly, to send a different model than the one resolved.
+- The Claude Code launch `modelPicker` rows keep listing every profile's concrete
+  models when fallback is off (they are routable again); `--profile` still scopes the
+  list to that profile.
+- Docs (`04-configuration.md` §6, `05-gateway.md` §3, `07-clients-runtime.md` §2.1,
+  `11-troubleshooting.md` §13) now state the fallback-off vs. concrete-model rule.
+
 ## [0.11.3] - 2026-12-28
 
 ### Fixed

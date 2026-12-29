@@ -402,6 +402,46 @@ case "$(tail -80 "$NEWGATE_HOME/newgate.log")" in
   *) bad "the log does not record the fuzzy match" ;;
 esac
 
+echo; echo "== 6c. fallback off: a picked concrete model still routes to that model (2026-12-29 scene) =="
+# The 2026-12-29 incident: a session whose active profile was ds (fallback off) picked a concrete model
+# bound in another profile (here glm-4-plus, bound in glm), and the proxy silently served ds's mid
+# model deepseek-flash instead. Fallback off turns off swapping: a concrete model name must reach the
+# model that was named, wherever it is bound, or fail loudly -- never become a different model.
+"$BIN" fallback off >/dev/null 2>&1
+RESETUP
+CODE=$(curl -s -o "$SANDBOX/mr_fboff.out" -w '%{http_code}' -X POST \
+  "http://127.0.0.1:$PROXY_PORT/a/claude/v1/messages" \
+  -H 'Content-Type: application/json' \
+  -d '{"model":"glm-4-plus","max_tokens":16,"messages":[{"role":"user","content":"hi"}]}')
+GOT=$(curl -s "http://127.0.0.1:$UP_PORT/__mock/requests" | python3 -c '
+import json,sys
+r=json.load(sys.stdin)
+print(r[-1]["body"].get("model") if r else "NO_REQUEST")')
+check "fallback off: the picked model reaches the upstream" "$CODE $GOT" "200 glm-4-plus"
+# The active profile is ds; its mid model must never stand in for the picked model.
+RESETUP
+CODE=$(curl -s -o "$SANDBOX/mr_fboff_deny.out" -w '%{http_code}' -X POST \
+  "http://127.0.0.1:$PROXY_PORT/a/claude/v1/messages" \
+  -H 'Content-Type: application/json' \
+  -d '{"model":"glm-4.5-air","max_tokens":16,"messages":[{"role":"user","content":"hi"}]}')
+GOT=$(curl -s "http://127.0.0.1:$UP_PORT/__mock/requests" | python3 -c '
+import json,sys
+r=json.load(sys.stdin)
+print(r[-1]["body"].get("model") if r else "NO_REQUEST")')
+check "fallback off: a model bound in another profile still lands on that model" "$CODE $GOT" "200 glm-4.5-air"
+# Tier requests stay pinned to the active profile: ds/mid -> deepseek-flash (never glm).
+RESETUP
+CODE=$(curl -s -o "$SANDBOX/mr_fboff_tier.out" -w '%{http_code}' -X POST \
+  "http://127.0.0.1:$PROXY_PORT/a/claude/v1/messages" \
+  -H 'Content-Type: application/json' \
+  -d '{"model":"mid","max_tokens":16,"messages":[{"role":"user","content":"hi"}]}')
+GOT=$(curl -s "http://127.0.0.1:$UP_PORT/__mock/requests" | python3 -c '
+import json,sys
+r=json.load(sys.stdin)
+print(r[-1]["body"].get("model") if r else "NO_REQUEST")')
+check "fallback off: a tier request stays in the active profile (ds)" "$CODE $GOT" "200 deepseek-flash"
+"$BIN" fallback on >/dev/null 2>&1
+
 echo; echo "== 7. thinking mode round one (the starting point of the client block-stripping scenario) =="
 curl -sf "http://127.0.0.1:$UP_PORT/__mock/reset" -X POST >/dev/null
 OUT="$(E2E_SCENARIO=think1 "$BIN" claude --profile=ds 2>"$SANDBOX/t1.err")"

@@ -91,6 +91,12 @@ heavy > normal > mid > light
 5. `provider/model` 写法把搜索限制在该 provider 上；该 provider 不提供这个名字
    时 fail-closed，不会悄悄换到别家同名模型。显式 `--profile`（`/p/<name>`）时
    只能使用该 profile 的绑定，provider 声明但未绑定的模型不会被解析。
+6. **`newgate fallback off` 时，点名的具体模型不会被换成别的模型**（2026-12-29）：
+   fallback 关闭时，档位请求仍钉在当前 profile（链头）；但具体模型名是用户的点名，
+   它可能在别的 profile 里（例如活动 profile 是 ds、用户选了只在 `claude` 里绑定的
+   `claude-opus-5-6`）。此时只发**点名的那个模型自己的候选**：绑定可用就直接命中，
+   不可用就 503（说清模型、所在 profile 和跳过原因），绝不拿当前 profile 同档位的
+   另一个模型顶替。不关 fallback 时行为不变：点名的模型不可用时沿所属档位链 fallback。
 
 匹配到的是非精确写法时，代理会在日志里写一行 `model <输入> matched <模型>
 (<方式>)`（不静默）；provider 声明但未绑定的模型也会单独记一行。是否可用仍按

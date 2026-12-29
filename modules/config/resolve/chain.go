@@ -131,6 +131,21 @@ type Opts struct {
 	// profile is delisted right now"), and the caller must report it as such rather than as
 	// "unknown model" -- which is why it comes back as skips, not as nil.
 	Pinned string
+	// FallbackOff the global `newgate fallback off` switch. It is **not** the same thing as an
+	// explicit /p/<name> pin:
+	//
+	//   - a role/tier request is pinned to the active profile (the chain head), the same
+	//     restriction Pinned applies -- a delisted head must fail loudly, not walk to the next
+	//     profile (the 2026-11-19 incident);
+	//   - a concrete model name the client sent resolves to **that model**, even when its binding
+	//     lives in another profile: the user picked a model, not a profile. Only that model's own
+	//     candidate is served; when it is unavailable the request fails with the skips, never
+	//     swapped for another model of the same tier (the 2026-12-29 incident: picking
+	//     claude-opus-5-6 on a session whose active profile was ds silently ran on deepseek).
+	//
+	// Explicit Pinned keeps restricting concrete names to the named profile: the user asked for
+	// that profile, and the picker lists only its bindings for those sessions.
+	FallbackOff bool
 }
 
 // BuildChain constructs the fallback chain for some key.
@@ -163,8 +178,15 @@ type Opts struct {
 // second fallback semantics, they only let keys point at each other. See docs/04-configuration.md.
 func BuildChain(key string, profiles []*domain.Profile, provs *domain.Providers, o Opts) ([]Step, []Skip) {
 	ordered, skips := orderProfiles(profiles, o.Active, o.Agent)
-	if o.Pinned != "" {
-		ordered, skips = pinnedOnly(ordered, skips, o.Pinned)
+	pin := o.Pinned
+	if pin == "" && o.FallbackOff && o.Active != "" && hasProfile(profiles, o.Active) {
+		// Fallback off pins a **role/tier** chain to the active profile (same rule as an
+		// explicit pin). A concrete model request clears FallbackOff before it gets here
+		// (see resolveConcrete) so it can still resolve to the model the client named.
+		pin = o.Active
+	}
+	if pin != "" {
+		ordered, skips = pinnedOnly(ordered, skips, pin)
 	}
 	b := &chainBuilder{profiles: ordered, provs: provs, o: o,
 		seen: map[string]bool{}, visiting: map[string]bool{key: true}, skips: skips}
