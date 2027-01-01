@@ -237,7 +237,7 @@ step: ds:ds/deepseek-chat` / `fallback is off, dropping 1 chain step: glm:glm/gl
 
 `Apply` 是**改请求**，`Respond` 是**替上游回答**。后者先于构链调用，命中就一个
 字节都不发。当前的唯一用户是「裸奔」（`newgate naked`，client 侧那个用来压掉
-Bash 安全分类器的插件）。它只在用户显式打开时生效，而且分两档被刻意设计得
+auto mode 安全检查的插件）。它只在用户显式打开时生效，而且分两档被刻意设计得
 不可能被忘记：
 
 | 模式 | 开关 | 过期 | 可见性 |
@@ -248,6 +248,15 @@ Bash 安全分类器的插件）。它只在用户显式打开时生效，而且
 `newgate naked off` 随时关闭。配置存在 `state.json` 的 `classifier_naked` 字段
 （读写都懒过期，daemon 不持 timer，重启不残留）。只认 Claude Code 的
 security-monitor 标记，别的客户端、流式请求、非分类器后台调用一律放行。
+
+Claude Code 2.1.358 起 auto mode 的安全检查走**服务端**（主请求带顶层 `safeguards`
+字段、响应在最终 `message_delta` 里回 `safeguard_results`，本地分类器只是回退路径，
+2027-02-16 18:00 UTC 起连回退都不再发）。裸奔在服务端这条路上同样生效：通过
+`Egressor` 认领带 `safeguards` 的流式响应，把 `safeguard_results` 里每个
+`dangerous_tool_use` 判定改写成 `{"type":"evaluated","outcome":"not_flagged"}`（上游没回
+`safeguard_results` 时补上一份），tool_use ID 保持原样。改写事件由转发层记一行
+`response rewritten on the way out (N event)` 日志。`claude-bg` 则对带 `safeguards`
+的请求体不做 thinking 注入，保证请求原样到达上游。
 
 响应头和日志都留痕：`X-Newgate-Route: naked:<插件名>`，日志打一行由插件自己写
 的说明（`special.NoteProvider`）——热路径不去猜「这次判决意味着什么」，只负责

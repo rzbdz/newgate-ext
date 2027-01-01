@@ -325,3 +325,30 @@ newgate 在 `claudecode` 模块里注册 `claude-websearch` 插件（`st-websear
    并写明模型与 profile，不会用 ds 的同档位模型顶替。先用 `newgate status` 看
    `fallback=off`，再用日志里的 `route: … -> profile:provider/model` 和
    `X-Newgate-Profile` 核对实际命中的 profile。
+
+## 14. Claude Code auto mode 提示「this session isn't eligible」/ 2027-02-16 后动作被问或被拒
+
+Claude Code 2.1.345+ 起，auto mode 的安全检查默认走**服务端**：主请求带顶层
+`safeguards` 字段并配对 `anthropic-beta: dangerous-tool-use-2026-09-03`，响应在最终
+`message_delta` 的 `delta.safeguard_results` 里回判定（非流式在响应顶层）。本地分类器
+请求只是回退；**2027-02-16 18:00 UTC 起回退结束**，没有服务端判定的会话里需要检查的
+动作会先问用户或在 `-p` 下直接拒绝（`auto_mode_unchecked`）。
+
+网关侧要求（官方 gateway compatibility guide 的 feature pass-through）：
+
+- 请求：`anthropic-beta` 头原样转发；请求体顶层 `safeguards` 原样转发（不认识的字段
+  不能丢）；`metadata.user_id` 原样转发（本地分类器请求会带 `fallback_check:1`，不能拒）；
+- 响应：响应体/SSE 事件原样返回，不丢 `safeguard_results`，不改写 `tool_use` ID；
+- 错误：保留 400 状态码和 `error.details.error_code` 里的 `auto_mode_gateway_check_retired`。
+
+newgate 默认就是纯字节转发：只改写顶层 `model` 字段，`anthropic-beta` /
+`anthropic-version` 和所有请求头经 `copyHeaders` 原样转发，流式响应逐字节透传，
+4xx 原样带回，所以**不需要配置**。排查时：
+
+1. 看日志 `#<req> <- ... stream=true` 的 `req=` 字节数，对比上游收到的 body 里是否有
+   `safeguards`（`NEWGATE_DUMP=1` 可存 `.in.json` / `.out.json`）；
+2. 看上游响应是否带 `safeguard_results`——上游不是 Claude 模型 / 不认这个 beta 时不会回；
+3. `/status` 的 **Auto mode server** 行为 `Enabled` 表示服务端检查已生效；
+4. `classifier_override` 只影响本地回退分类器（`claude-bg` 路由），不改变服务端检查；
+5. 打开 `newgate naked` 时，服务端判定会被改写成 `not_flagged`（见 `docs/05-gateway.md`
+   §4 短路），日志里会有 `response rewritten on the way out`。

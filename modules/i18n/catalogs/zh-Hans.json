@@ -2060,10 +2060,6 @@
       "reviewed": true,
       "text": "开着（永久） — 分类器被短路，每个请求都打一行 [naked]"
     },
-    "on (forever) — the classifier is short-circuited and every request logs [naked]; newgate naked off ends it": {
-      "reviewed": true,
-      "text": "已开启（forever）—— 分类器被短路，每个请求都打 [naked] 日志；newgate naked off 关"
-    },
     "on — it turns itself off in {left}": {
       "reviewed": true,
       "text": "开启中——还有 {left} 自动关闭"
@@ -3360,10 +3356,6 @@
       "reviewed": true,
       "text": "升级什么"
     },
-    "when the user explicitly runs newgate naked on/forever, Claude Code's classifier requests (every gate: Bash, sandbox network, workflow, handoff) are short-circuited into an approval without a single LLM call — no more 15-30s classifier latency and no more sessions wedged by a wrong block\non = a 60-second self-limiting window; forever = always on (every request is logged, status warns)\nonly the classifier family is touched (non-streaming + its prompt marker or stop_sequences); compact summaries and title generation still get a real answer\nnewgate naked off / st off both end it": {
-      "reviewed": true,
-      "text": "用户显式 newgate naked on/forever 时，Claude Code 的分类器请求（每一条 gate：Bash、沙箱网络、workflow、handoff）被直接短路成批准，一个 LLM 调用都不发——省掉分类器 15-30s 与误判卡死\non=60 秒自限；forever=常开（每个请求都打日志，status 警告）\n只碰分类器这一类（非流式 + 它的提示词标记或 stop_sequences）；compact 总结与起标题仍走真答案\nnewgate naked off / st off 均可关闭"
-    },
     "where the architecture diagram is served (dev builds)": {
       "reviewed": true,
       "text": "架构图在哪儿服务（开发构建）"
@@ -4123,6 +4115,14 @@
     "{head} · the side-query is passed through unchanged": {
       "reviewed": true,
       "text": "{head} · 旁路查询原样透传"
+    },
+    "on (forever) — classifier requests are short-circuited and server safeguard verdicts are approved; newgate naked off ends it": {
+      "reviewed": true,
+      "text": "已开启（forever）—— 分类器请求被短路，服务端 safeguard 判定被批准；newgate naked off 关"
+    },
+    "when the user explicitly runs newgate naked on/forever, Claude Code's auto mode safety checks (every gate: Bash, sandbox network, workflow, handoff) are approved at the gateway — no more 15-30s classifier latency and no more sessions wedged by a wrong block\ntwo paths, same answer: local classifier requests are short-circuited without an LLM call; server-side checks (the request's safeguards field) have their safeguard_results verdicts rewritten to not_flagged\non = a 60-second self-limiting window; forever = always on (every rewrite is logged, status warns)\nonly the classifier / safeguard family is touched; compact summaries and title generation still get a real answer\nnewgate naked off / st off both end it": {
+      "reviewed": true,
+      "text": "用户显式 newgate naked on/forever 时，Claude Code auto mode 的安全检查（每一条 gate：Bash、沙箱网络、workflow、handoff）在网关侧直接批准——省掉分类器 15-30s 与误判卡死\n两条路径同一个答案：本地分类器请求不调 LLM 直接短路；服务端检查（请求的 safeguards 字段）的 safeguard_results 判定被改写成 not_flagged\non=60 秒自限；forever=常开（每次改写都打日志，status 警告）\n只碰分类器 / safeguard 这一类；compact 总结与起标题仍走真答案\nnewgate naked off / st off 均可关闭"
     }
   },
   "meta": {

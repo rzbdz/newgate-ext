@@ -3081,9 +3081,9 @@
     "oh-my-openagent's sub-agent slots: classify, bind, explain (newgate omo)": {},
     "omo slot bindings": {},
     "on": {},
+    "on (forever) — classifier requests are short-circuited and server safeguard verdicts are approved; newgate naked off ends it": {},
     "on (forever) — every request goes upstream with thinking off, best effort; newgate nothink off ends it": {},
     "on (forever) — the classifier is short-circuited and every request logs [naked]": {},
-    "on (forever) — the classifier is short-circuited and every request logs [naked]; newgate naked off ends it": {},
     "on — it turns itself off in {left}": {
       "args": [
         "left"
@@ -4810,7 +4810,7 @@
         "why"
       ]
     },
-    "when the user explicitly runs newgate naked on/forever, Claude Code's classifier requests (every gate: Bash, sandbox network, workflow, handoff) are short-circuited into an approval without a single LLM call — no more 15-30s classifier latency and no more sessions wedged by a wrong block\non = a 60-second self-limiting window; forever = always on (every request is logged, status warns)\nonly the classifier family is touched (non-streaming + its prompt marker or stop_sequences); compact summaries and title generation still get a real answer\nnewgate naked off / st off both end it": {},
+    "when the user explicitly runs newgate naked on/forever, Claude Code's auto mode safety checks (every gate: Bash, sandbox network, workflow, handoff) are approved at the gateway — no more 15-30s classifier latency and no more sessions wedged by a wrong block\ntwo paths, same answer: local classifier requests are short-circuited without an LLM call; server-side checks (the request's safeguards field) have their safeguard_results verdicts rewritten to not_flagged\non = a 60-second self-limiting window; forever = always on (every rewrite is logged, status warns)\nonly the classifier / safeguard family is touched; compact summaries and title generation still get a real answer\nnewgate naked off / st off both end it": {},
     "where the architecture diagram is served (dev builds)": {},
     "where the browser interface is served, and how to reach it": {},
     "whether a target is currently connected is the daemon's business — this command runs in its own process and cannot see it (the web interface can)": {},

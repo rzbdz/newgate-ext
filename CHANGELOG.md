@@ -14,6 +14,36 @@ finished release.
 
 Nothing yet.
 
+## [0.11.5] - 2027-01-02
+
+### Added
+
+- **Claude Code auto mode's server-side safety checks are documented and covered by
+  tests.** Claude Code 2.1.345+ sends auto mode's classifier review server-side: the
+  main request carries the top-level `safeguards` field paired with the
+  `anthropic-beta: dangerous-tool-use-2026-09-03` header, and the verdict returns as
+  `safeguard_results` in the final `message_delta` (or at the top level of a
+  non-streaming response). newgate already forwards all of it byte-for-byte (only the
+  top-level `model` field is rewritten; headers, `metadata.user_id`, SSE events,
+  `tool_use` IDs and 4xx bodies pass through unchanged) — tests now pin that contract,
+  including `auto_mode_gateway_check_retired` 400s.
+- **`newgate naked` now also approves server-side auto mode verdicts.** Previously naked
+  only short-circuited Claude Code's local classifier fallback requests; once the
+  upstream runs the server-side check (or after 2027-02-16, when the local fallback
+  ends), naked stopped approving anything. With naked on, streaming responses to
+  requests carrying `safeguards` have every `dangerous_tool_use` verdict rewritten to
+  `evaluated / not_flagged` (and a verdict is added when the upstream returned none);
+  each rewritten response is logged as `response rewritten on the way out`.
+- Docs: `docs/05-gateway.md` §4, `docs/08-operations.md` §3 and a new
+  `docs/11-troubleshooting.md` §14 describe the gateway pass-through requirements and
+  how naked behaves on the server-side path.
+
+### Fixed
+
+- **`claude-bg` no longer rewrites requests that carry `safeguards`.** A non-streaming
+  auto-mode request asking for the server-side check must reach the upstream unchanged;
+  the background plugin now skips its `thinking: disabled` injection for such bodies.
+
 ## [0.11.4] - 2026-12-30
 
 ### Fixed

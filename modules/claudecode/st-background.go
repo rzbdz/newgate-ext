@@ -239,5 +239,13 @@ func (b background) Apply(body []byte, r *special.Request) ([]byte, []string, er
 	if b.thinking == nil {
 		return body, nil, fmt.Errorf("thinking capability is unavailable")
 	}
+	// A request asking for auto mode's server-side safety check carries the top-level
+	// `safeguards` field paired with the dangerous-tool-use beta header. Claude Code's
+	// gateway guide requires that body to reach the upstream unchanged, so a request with
+	// safeguards is never rewritten here (the main loop streams, so this only guards the
+	// non-streaming form of an auto-mode main request).
+	if hasSafeguards(body) {
+		return body, nil, nil
+	}
 	return b.thinking.BestEffortDisable(body, r)
 }

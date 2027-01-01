@@ -95,11 +95,13 @@ newgate naked forever     # 永久开（每次拦截都打 [naked] 日志，stat
 newgate naked off         # 关
 ```
 
-这段时间内 Claude Code 的 Bash 安全分类器请求被直接批准，不经过任何安全检查
+这段时间内 Claude Code auto mode 的安全检查被直接批准，不经过任何安全检查
 ——等价于 Claude Code 自己的 `--dangerouslySkipPermissions`，只是发生在代理这
-一层。用在「分类器误判了合法命令、会话卡住」的场景，不是长期配置。默认全程关，
-必须显式打开；`on` 的窗口写进 `state.json` 并懒过期，daemon 不持 timer，重启
-也不会变成永久。
+一层。本地分类器请求被短路成批准；服务端检查（主请求带 `safeguards`、响应回
+`safeguard_results`）的判定被改写成 `not_flagged`（上游没回判定时补一份），每次
+改写都留 `response rewritten on the way out` 日志。用在「分类器误判了合法命令、
+会话卡住」的场景，不是长期配置。默认全程关，必须显式打开；`on` 的窗口写进
+`state.json` 并懒过期，daemon 不持 timer，重启也不会变成永久。
 
 `newgate st off classifier-naked` 是更快的摘除手段（不用改配置，直接从插件层
 停用）。开了 forever 又忘了关时，`newgate status` 每次都会打印那一行警告。
