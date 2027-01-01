@@ -353,3 +353,28 @@ newgate 默认就是纯字节转发：只改写顶层 `model` 字段，`anthropi
 5. 打开 `newgate naked` 时，服务端判定会被改写成 `not_flagged`（见 `docs/05-gateway.md`
    §4 短路），上游没回判定时也会补一份；流式与非流式都覆盖，日志里会有
    `response rewritten on the way out`。
+### 增强安全模式（默认关闭）
+
+如果希望即使上游被篡改/污染、或开着 `newgate naked`，危险命令也不能被 auto mode
+自动执行，可以打开 `claudecode` 模组的增强安全模式（两个独立开关，默认都关）：
+
+```bash
+newgate safety                      # 查看两个开关与规则状态
+newgate safety rules on             # 静态规则扫描：fork 炸弹、rm -rf 变体、mkfs/dd/写盘重定向、chmod -R 777 /
+newgate safety llm on               # 语言模型二审（批量单请求，走 classifier_override 模型，禁用 thinking）
+newgate safety rule rm-rf off       # 单独关某条内置规则
+newgate safety extra add myrule 'curl .*\| *sh'
+```
+
+- 配置在 `state.json` 的 `enhanced_safety`（`rules` / `llm_review` /
+  `disabled_rules` / `extra_rules` / `timeout_ms`），网页「Enhanced safety mode」
+  卡片同样可开关。
+- 命中规则：日志 `enhanced safety: command rule matched: <rule> <tool_use_id> cmd='...'`，
+  该 tool_use 判定写成 `flagged`（客户端会问用户，`-p` 拒绝）。
+- 二审：一次响应里的全部 tool_use 打包成一次请求；模型 block→`flagged`，safe→保留
+  上游判定，上游 `flagged` 不会被改回 `not_flagged`，超时/报错→保守 `flagged`；
+  naked 不能绕过；日志 `enhanced safety: llm review <id>: <flagged|safe> (<ms>ms)`。
+- 换二审模型：配置 `classifier_override`（如 `smt-deepseek/deepseek-flash`），不配
+  走 light tier；超时用 `newgate safety timeout <ms>` 调整（默认 8000ms）。
+- 两个开关都关时行为与 0.11.5 完全一致（纯透传）；naked + 两开关都关时仍是旧的
+  naked 语义。

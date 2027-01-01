@@ -245,6 +245,11 @@ func TestTheCardsAreLockedWhenTheClientIsNotThere(t *testing.T) {
 	// test is using claude, so "is it on PATH" depends on the machine --
 	// assuming it is absent would make this test always red on a dev box.
 	t.Setenv("PATH", t.TempDir()) // an empty directory: nothing is found
+	// The generic install-dir lookup also probes per-user package-manager layouts under
+	// HOME (~/.local/bin, npm/pnpm global bins, node version dirs), so isolate HOME too:
+	// otherwise a developer machine that has claude installed there fails this test.
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("NVM_DIR", t.TempDir()) // nvm's bin dirs are probed from NVM_DIR too
 	if reason := lockReason(); reason == "" {
 		t.Fatal("claude is not on PATH, so these two cards should be greyed out")
 	}

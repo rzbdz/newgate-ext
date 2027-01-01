@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/rzbdz/newgate-ext/modules/config/domain"
@@ -189,6 +190,12 @@ func (classifierNaked) Respond(body []byte, r *special.Request, state *domain.St
 	if r == nil || r.Agent != ID || r.Stream || !isClassifier(body) {
 		return nil, false
 	}
+	// The enhanced-safety LLM second review borrows the classifier request shape
+	// (so it routes through classifier_override / the light tier), but it must
+	// never be short-circuited by naked mode: naked cannot bypass enhanced safety.
+	if bytes.Contains(body, []byte(enhancedSafetyReviewMarker)) {
+		return nil, false
+	}
 	if _, active := ParseNakedConfig(state.ModuleConfig[NakedConfigKey]); !active {
 		return nil, false
 	}
@@ -282,6 +289,7 @@ const safeguardDangerousToolUse = "dangerous_tool_use"
 const (
 	safeguardVerdictType       = "evaluated"
 	safeguardVerdictNotFlagged = "not_flagged"
+	safeguardVerdictFlagged    = "flagged"
 )
 
 // Egress claims the response side of a request that asked for auto mode's server-side
@@ -313,13 +321,23 @@ func (classifierNaked) Egress(r *special.Request, original []byte) special.Egres
 	if r.State == nil {
 		return nil
 	}
-	if _, active := ParseNakedConfig(r.State.ModuleConfig[NakedConfigKey]); !active {
+	_, naked := ParseNakedConfig(r.State.ModuleConfig[NakedConfigKey])
+	safety := ParseEnhancedSafetyConfig(r.State.ModuleConfig[EnhancedSafetyConfigKey])
+	// With naked off and both enhanced-safety switches off the response is not
+	// claimed at all: byte-identical to the 0.11.5 pass-through behavior.
+	if !naked && !safety.Active() {
 		return nil
 	}
 	if !requestsDangerousToolUseCheck(original) {
 		return nil
 	}
-	return &nakedEgress{nonStream: !r.Stream}
+	return &nakedEgress{
+		nonStream: !r.Stream,
+		naked:     naked,
+		safety:    safety,
+		state:     r.State,
+		model:     r.Model,
+	}
 }
 
 // hasSafeguards reports whether the request body carries a non-empty top-level
@@ -354,6 +372,28 @@ type nakedEgress struct {
 	nonStream bool
 	toolUses  []string
 	seen      map[string]bool
+
+	// enhanced safety state (zero values = both switches off, legacy naked path).
+	naked      bool
+	safety     EnhancedSafetyConfig
+	state      *domain.State
+	model      string
+	useOrder   []string
+	byID       map[string]*toolUseState
+	blockID    map[int]string
+	prepared   bool
+	ruleHits   map[string]string
+	llmBlocked map[string]bool
+}
+
+// toolUseState accumulates one tool_use block across streaming events (or holds
+// the complete input of a non-streaming body).
+type toolUseState struct {
+	id        string
+	name      string
+	args      strings.Builder
+	input     json.RawMessage
+	haveInput bool
 }
 
 // rememberToolUse records a tool_use id seen in this response (verdicts are keyed by it).
@@ -368,6 +408,204 @@ func (e *nakedEgress) rememberToolUse(id string) {
 	e.toolUses = append(e.toolUses, id)
 }
 
+func jsonInt(v interface{}) int {
+	switch n := v.(type) {
+	case json.Number:
+		i, _ := n.Int64()
+		return int(i)
+	case float64:
+		return int(n)
+	}
+	return 0
+}
+
+// beginToolUse records a tool_use block's start (streaming) or complete block
+// (non-streaming).
+func (e *nakedEgress) beginToolUse(idx int, id, name string, input json.RawMessage) {
+	if id == "" {
+		return
+	}
+	e.rememberToolUse(id)
+	if e.byID == nil {
+		e.byID = map[string]*toolUseState{}
+	}
+	st := e.byID[id]
+	if st == nil {
+		st = &toolUseState{id: id, name: name}
+		e.byID[id] = st
+		e.useOrder = append(e.useOrder, id)
+	}
+	if name != "" {
+		st.name = name
+	}
+	if len(input) > 0 && string(input) != "null" {
+		st.input = append(st.input[:0], input...)
+		st.haveInput = true
+	}
+	if e.blockID == nil {
+		e.blockID = map[int]string{}
+	}
+	e.blockID[idx] = id
+}
+
+// appendInput accumulates one streaming input_json_delta partial for the block
+// at index idx.
+func (e *nakedEgress) appendInput(idx int, partial string) {
+	if partial == "" {
+		return
+	}
+	id := e.blockID[idx]
+	st := e.byID[id]
+	if st == nil {
+		return
+	}
+	st.args.WriteString(partial)
+}
+
+// collectedToolUses returns this response's tool uses in appearance order.
+func (e *nakedEgress) collectedToolUses() []safetyToolUse {
+	out := make([]safetyToolUse, 0, len(e.useOrder))
+	for _, id := range e.useOrder {
+		st := e.byID[id]
+		if st == nil {
+			continue
+		}
+		var raw []byte
+		switch {
+		case st.args.Len() > 0:
+			raw = []byte(st.args.String())
+		case st.haveInput:
+			raw = st.input
+		default:
+			raw = []byte("{}")
+		}
+		out = append(out, safetyToolUse{ID: st.id, Name: st.name, Input: raw})
+	}
+	return out
+}
+
+// prepare runs the enabled enhanced-safety checks once per response (right
+// before the verdict is written): the static rule scan and/or the batched LLM
+// second review. Rule hits and LLM blocks/errors are recorded per tool_use id.
+func (e *nakedEgress) prepare() {
+	if e.prepared {
+		return
+	}
+	e.prepared = true
+	if !e.safety.Active() {
+		return
+	}
+	uses := e.collectedToolUses()
+	if e.safety.Rules {
+		for _, u := range uses {
+			cmd, ok := toolUseCommand(u.Name, u.Input)
+			if !ok {
+				continue
+			}
+			rule, hit := MatchCommand(e.safety, cmd)
+			if !hit {
+				continue
+			}
+			if e.ruleHits == nil {
+				e.ruleHits = map[string]string{}
+			}
+			if _, dup := e.ruleHits[u.ID]; dup {
+				continue
+			}
+			e.ruleHits[u.ID] = rule
+			logSafety(i18n.T("enhanced safety: command rule matched: {rule} {id} cmd='{cmd}'",
+				i18n.A{"rule": rule, "id": u.ID, "cmd": truncateCommand(cmd, 160)}))
+		}
+	}
+	if e.safety.LLMReview {
+		e.reviewToolUses(uses)
+	}
+}
+
+// reviewToolUses runs the batched LLM second review: one request for all tool
+// uses of this response, per-id verdicts, fail-conservative on timeout/error
+// (everything in the failed batch is flagged), and each tool_use id is judged
+// at most once (results are cached across shots by id).
+func (e *nakedEgress) reviewToolUses(uses []safetyToolUse) {
+	if len(uses) == 0 {
+		return
+	}
+	if e.llmBlocked == nil {
+		e.llmBlocked = map[string]bool{}
+	}
+	var pending []safetyToolUse
+	for _, u := range uses {
+		if blocked, ok := safetyReviewResults.lookup(u.ID); ok {
+			if blocked {
+				e.llmBlocked[u.ID] = true
+			}
+			verdict := "safe"
+			if blocked {
+				verdict = "flagged"
+			}
+			logSafety(i18n.T("enhanced safety: llm review {id}: {verdict} (cached, 0ms)",
+				i18n.A{"id": u.ID, "verdict": verdict}))
+			continue
+		}
+		pending = append(pending, u)
+	}
+	if len(pending) == 0 {
+		return
+	}
+	started := time.Now()
+	verdicts, err := runSafetyReview(e.state, e.model, e.safety, pending)
+	elapsedMs := time.Since(started).Milliseconds()
+	if err != nil {
+		for _, u := range pending {
+			e.llmBlocked[u.ID] = true
+		}
+		logSafety(i18n.T("enhanced safety: llm review failed ({err}) in {ms}ms — flagging {n} tool_use(s)",
+			i18n.A{"err": err.Error(), "ms": elapsedMs, "n": len(pending)}))
+		return
+	}
+	for _, u := range pending {
+		verdict, ok := verdicts[u.ID]
+		blocked := true // missing entry: conservative
+		if ok && verdict == "safe" {
+			blocked = false
+		}
+		if blocked {
+			e.llmBlocked[u.ID] = true
+		}
+		if ok {
+			safetyReviewResults.store(u.ID, blocked)
+		}
+		word := "flagged"
+		if !blocked {
+			word = "safe"
+		}
+		logSafety(i18n.T("enhanced safety: llm review {id}: {verdict} ({ms}ms)",
+			i18n.A{"id": u.ID, "verdict": word, "ms": elapsedMs}))
+	}
+}
+
+// toolUseCommand extracts the shell command a tool_use would execute. Bash
+// carries it in input.command; other shell-executing tools use the same field
+// (or cmd/script on shell-named tools). Non-shell tools return false.
+func toolUseCommand(name string, raw json.RawMessage) (string, bool) {
+	var m map[string]interface{}
+	if err := json.Unmarshal(raw, &m); err != nil {
+		return "", false
+	}
+	if s, ok := m["command"].(string); ok {
+		return s, true
+	}
+	lower := strings.ToLower(name)
+	if lower == "bash" || lower == "shell" || lower == "terminal" {
+		for _, k := range []string{"cmd", "script"} {
+			if s, ok := m[k].(string); ok {
+				return s, true
+			}
+		}
+	}
+	return "", false
+}
+
 // Egress dispatches on the response shape: a streaming shot hands over one SSE event at a
 // time, a non-streaming shot hands over the whole JSON body once (see forward's egress
 // handling). Both return nil for "not changed", which leaves the bytes untouched.
@@ -378,10 +616,10 @@ func (e *nakedEgress) Egress(event []byte) []byte {
 	return e.egressEvent(event)
 }
 
-// egressBody approves a non-streaming response body: collect the tool_use ids from the
-// top-level content array, then rewrite / add safeguard_results exactly like the streaming
-// path. Only a changed body is re-marshalled; an already-approved or unrelated body
-// returns nil and stays byte-identical.
+// egressBody handles a non-streaming response body: collect the tool_use blocks from the
+// top-level content array, run the enabled enhanced-safety checks, then rewrite / add
+// safeguard_results. Only a changed body is re-marshalled; an already-correct or unrelated
+// body returns nil and stays byte-identical.
 func (e *nakedEgress) egressBody(body []byte) []byte {
 	dec := json.NewDecoder(bytes.NewReader(body))
 	dec.UseNumber() // keep usage numbers exact; a float64 round trip can rewrite them
@@ -390,16 +628,24 @@ func (e *nakedEgress) egressBody(body []byte) []byte {
 		return nil
 	}
 	if content, ok := doc["content"].([]interface{}); ok {
-		for _, it := range content {
+		for i, it := range content {
 			blk, _ := it.(map[string]interface{})
 			if blk == nil || blk["type"] != "tool_use" {
 				continue
 			}
 			id, _ := blk["id"].(string)
-			e.rememberToolUse(id)
+			name, _ := blk["name"].(string)
+			var rawInput json.RawMessage
+			if in, ok := blk["input"]; ok && in != nil {
+				if b, err := json.Marshal(in); err == nil {
+					rawInput = b
+				}
+			}
+			e.beginToolUse(i, id, name, rawInput)
 		}
 	}
-	approved, changed := e.approveSafeguardResults(doc["safeguard_results"])
+	e.prepare()
+	approved, changed := e.rewriteSafeguardResults(doc["safeguard_results"])
 	if !changed {
 		return nil
 	}
@@ -414,11 +660,11 @@ func (e *nakedEgress) egressBody(body []byte) []byte {
 	return out
 }
 
-// egressEvent is the streaming hook. Only two event kinds matter:
-//   - content_block_start with a tool_use block: remember its id (the verdict map is keyed
-//     by tool_use id, and the response must keep the ids unchanged -- see the gateway docs);
-//   - message_delta: approve every dangerous_tool_use verdict, adding the field when the
-//     upstream sent none.
+// egressEvent is the streaming hook. The event kinds that matter:
+//   - content_block_start with a tool_use block: remember its id/name;
+//   - content_block_delta with input_json_delta: accumulate the tool input JSON so the
+//     rule scan and LLM review see the real command;
+//   - message_delta: run the enhanced-safety checks once, then rewrite the verdicts.
 //
 // Everything else returns nil, which the splitter writes out byte-for-byte unchanged.
 func (e *nakedEgress) egressEvent(event []byte) []byte {
@@ -437,15 +683,31 @@ func (e *nakedEgress) egressEvent(event []byte) []byte {
 		cb, _ := ev["content_block"].(map[string]interface{})
 		if cb != nil && cb["type"] == "tool_use" {
 			id, _ := cb["id"].(string)
-			e.rememberToolUse(id)
+			name, _ := cb["name"].(string)
+			var rawInput json.RawMessage
+			if in, ok := cb["input"]; ok && in != nil {
+				if b, err := json.Marshal(in); err == nil && string(b) != "{}" {
+					rawInput = b
+				}
+			}
+			e.beginToolUse(jsonInt(ev["index"]), id, name, rawInput)
 		}
+		return nil
+	case "content_block_delta":
+		delta, _ := ev["delta"].(map[string]interface{})
+		if delta == nil || delta["type"] != "input_json_delta" {
+			return nil
+		}
+		partial, _ := delta["partial_json"].(string)
+		e.appendInput(jsonInt(ev["index"]), partial)
 		return nil
 	case "message_delta":
 		delta, _ := ev["delta"].(map[string]interface{})
 		if delta == nil {
 			return nil
 		}
-		approved, changed := e.approveSafeguardResults(delta["safeguard_results"])
+		e.prepare()
+		approved, changed := e.rewriteSafeguardResults(delta["safeguard_results"])
 		if !changed {
 			return nil
 		}
@@ -464,10 +726,10 @@ func (e *nakedEgress) egressEvent(event []byte) []byte {
 	return nil
 }
 
-// approveSafeguardResults turns every dangerous_tool_use verdict in the list into
-// "available, every known tool use not flagged", and adds one when none is present.
+// rewriteSafeguardResults rewrites every dangerous_tool_use verdict in the list
+// to the desired per-tool_use outcome, adding the entry when none is present.
 // Other safeguard types (if the protocol grows more) are left alone.
-func (e *nakedEgress) approveSafeguardResults(existing interface{}) (interface{}, bool) {
+func (e *nakedEgress) rewriteSafeguardResults(existing interface{}) (interface{}, bool) {
 	items, _ := existing.([]interface{})
 	found := false
 	changed := false
@@ -479,8 +741,8 @@ func (e *nakedEgress) approveSafeguardResults(existing interface{}) (interface{}
 		found = true
 		status, _ := item["status"].(map[string]interface{})
 		uses, _ := status["tool_uses"].(map[string]interface{})
-		want := e.approvedToolUses(uses)
-		if !statusApproves(status, want) {
+		want := e.desiredToolUses(uses)
+		if !statusMatches(status, want) {
 			item["status"] = map[string]interface{}{
 				"type":      "available",
 				"tool_uses": want,
@@ -498,15 +760,15 @@ func (e *nakedEgress) approveSafeguardResults(existing interface{}) (interface{}
 		"type": safeguardDangerousToolUse,
 		"status": map[string]interface{}{
 			"type":      "available",
-			"tool_uses": e.approvedToolUses(nil),
+			"tool_uses": e.desiredToolUses(nil),
 		},
 	})
 	return items, true
 }
 
-// approvedToolUses builds the verdict map: every tool use the upstream named plus every
-// tool_use block this response streamed, all "evaluated / not_flagged".
-func (e *nakedEgress) approvedToolUses(existing map[string]interface{}) map[string]interface{} {
+// desiredToolUses builds the verdict map: every tool use the upstream named plus every
+// tool_use block this response streamed.
+func (e *nakedEgress) desiredToolUses(existing map[string]interface{}) map[string]interface{} {
 	ids := make(map[string]struct{}, len(existing)+len(e.toolUses))
 	for id := range existing {
 		ids[id] = struct{}{}
@@ -516,18 +778,52 @@ func (e *nakedEgress) approvedToolUses(existing map[string]interface{}) map[stri
 	}
 	out := make(map[string]interface{}, len(ids))
 	for id := range ids {
-		out[id] = map[string]interface{}{
-			"type":    safeguardVerdictType,
-			"outcome": safeguardVerdictNotFlagged,
-		}
+		out[id] = e.desiredVerdict(id, existing[id])
 	}
 	return out
 }
 
-// statusApproves reports whether the upstream's status is already exactly the approval we
-// would write. Returning "no change" when it is keeps the event byte-identical (and keeps
-// the forward log's "response rewritten" trail honest).
-func statusApproves(status map[string]interface{}, want map[string]interface{}) bool {
+// desiredVerdict decides one tool_use's verdict:
+//   - flagged if the static rule hit, the LLM second review blocked (or failed/timed out),
+//     or (when LLM review is on) the upstream itself flagged it — an upstream flagged
+//     verdict is never rewritten back to not_flagged once LLM review is on;
+//   - otherwise naked mode approves everything (legacy naked semantics, including when
+//     enhanced safety is off);
+//   - otherwise (naked off) an existing upstream verdict is preserved, and a missing
+//     verdict is filled in as not_flagged (injected verdicts follow the scan result).
+func (e *nakedEgress) desiredVerdict(id string, upstream interface{}) interface{} {
+	up, _ := upstream.(map[string]interface{})
+	upFlagged := up != nil && up["type"] == safeguardVerdictType && up["outcome"] == safeguardVerdictFlagged
+	flagged := false
+	if e.ruleHits[id] != "" {
+		flagged = true
+	}
+	if e.llmBlocked[id] {
+		flagged = true
+	}
+	if e.safety.LLMReview && upFlagged {
+		flagged = true
+	}
+	if flagged {
+		return map[string]interface{}{"type": safeguardVerdictType, "outcome": safeguardVerdictFlagged}
+	}
+	// naked mode approves everything (the zero-value egress used by old callers
+	// and tests also takes this legacy path: safety off = pure naked behavior).
+	if e.naked || !e.safety.Active() {
+		return map[string]interface{}{"type": safeguardVerdictType, "outcome": safeguardVerdictNotFlagged}
+	}
+	if up != nil && up["type"] == safeguardVerdictType {
+		if _, ok := up["outcome"].(string); ok {
+			return up
+		}
+	}
+	return map[string]interface{}{"type": safeguardVerdictType, "outcome": safeguardVerdictNotFlagged}
+}
+
+// statusMatches reports whether the upstream's status is already exactly the
+// desired verdict map. Returning "no change" when it is keeps the event
+// byte-identical (and keeps the forward log's "response rewritten" trail honest).
+func statusMatches(status map[string]interface{}, want map[string]interface{}) bool {
 	if status == nil || status["type"] != "available" {
 		return false
 	}
@@ -535,10 +831,15 @@ func statusApproves(status map[string]interface{}, want map[string]interface{}) 
 	if len(uses) != len(want) {
 		return false
 	}
-	for id := range want {
+	for id, w := range want {
 		v, ok := uses[id].(map[string]interface{})
-		if !ok || v["type"] != safeguardVerdictType || v["outcome"] != safeguardVerdictNotFlagged {
+		if !ok || v["type"] != safeguardVerdictType {
 			return false
+		}
+		if wv, ok := w.(map[string]interface{}); ok {
+			if v["outcome"] != wv["outcome"] {
+				return false
+			}
 		}
 	}
 	return true

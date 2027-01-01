@@ -760,6 +760,9 @@
         "name"
       ]
     },
+    "Enhanced safety LLM second review": {},
+    "Enhanced safety mode": {},
+    "Enhanced safety rule scan": {},
     "Environment": {},
     "Error evidence files": {},
     "Everything else — more providers, per-client profiles, per-tier models — can be changed later: `newgate tui`, or just ask the agent to do it.": {},
@@ -853,6 +856,16 @@
     "Just use newgate on {agent}; newgate picks the mechanism itself": {
       "args": [
         "agent"
+      ]
+    },
+    "LLM review timeout is now {ms}ms": {
+      "args": [
+        "ms"
+      ]
+    },
+    "LLM second review: {state} (newgate safety llm on|off)": {
+      "args": [
+        "state"
       ]
     },
     "Language": {},
@@ -1592,6 +1605,7 @@
     "bindings of all profiles": {},
     "booleans are true/false only, no guessing": {},
     "bootstrap chain written by newgate config": {},
+    "both switches default to off; when off newgate forwards safe-guard verdicts unchanged": {},
     "breaker opened, provider removed for now": {},
     "bring one back with: newgate profile restore {name} <#>": {
       "args": [
@@ -2287,6 +2301,44 @@
     "empty binding": {},
     "end it early: newgate naked off": {},
     "end it early: newgate nothink off": {},
+    "enhanced safety LLM second review is now {state}": {
+      "args": [
+        "state"
+      ]
+    },
+    "enhanced safety mode: command rule scan and LLM second review (both off by default)": {},
+    "enhanced safety rule scan is now {state}": {
+      "args": [
+        "state"
+      ]
+    },
+    "enhanced safety: command rule matched: {rule} {id} cmd='{cmd}'": {
+      "args": [
+        "cmd",
+        "id",
+        "rule"
+      ]
+    },
+    "enhanced safety: llm review failed ({err}) in {ms}ms — flagging {n} tool_use(s)": {
+      "args": [
+        "err",
+        "ms",
+        "n"
+      ]
+    },
+    "enhanced safety: llm review {id}: {verdict} (cached, 0ms)": {
+      "args": [
+        "id",
+        "verdict"
+      ]
+    },
+    "enhanced safety: llm review {id}: {verdict} ({ms}ms)": {
+      "args": [
+        "id",
+        "ms",
+        "verdict"
+      ]
+    },
     "enter next · esc back · ctrl-c quit": {},
     "env {var}": {
       "args": [
@@ -2318,6 +2370,16 @@
       ]
     },
     "extensions use POST": {},
+    "extra rule {name} removed": {
+      "args": [
+        "name"
+      ]
+    },
+    "extra rule {name} saved": {
+      "args": [
+        "name"
+      ]
+    },
     "failed to inject thinking: {err}": {},
     "failed: {err}": {
       "args": [
@@ -2588,6 +2650,11 @@
       ]
     },
     "invalid Bing endpoint: {err}": {},
+    "invalid regular expression: {err}": {
+      "args": [
+        "err"
+      ]
+    },
     "invalid request JSON": {},
     "isolated for at least 60s; only a successful probe can restore it afterwards": {},
     "it is protected by a passphrase; add it to ssh-agent (`ssh-add {path}`) and leave identity empty": {
@@ -3100,6 +3167,7 @@
       ]
     },
     "once the cooldown expires, one real request is let through as a trial: success closes the breaker, failure re-trips it and doubles the cooldown (capped at 10 minutes)": {},
+    "one batched request per response to the classifier_override model re-checks tool_use calls; model block or error/timeout flags them; off = no review": {},
     "one per line": {},
     "one prompt in, body text out — for scripts (newgate ask); reasoning goes to stderr": {},
     "only POST is accepted": {},
@@ -3722,6 +3790,17 @@
         "row"
       ]
     },
+    "rule scan: {state} (newgate safety rules on|off)": {
+      "args": [
+        "state"
+      ]
+    },
+    "rule {name} is now {state}": {
+      "args": [
+        "name",
+        "state"
+      ]
+    },
     "run `newgate tunnel test {id}` for a step-by-step answer": {
       "args": [
         "id"
@@ -3744,6 +3823,7 @@
         "cmd"
       ]
     },
+    "safety [rules on|off | llm on|off | rule <name> on|off | extra add <name> <regex> | extra remove <name> | timeout <ms>]": {},
     "same family": {},
     "saving needs Content-Type: application/json (got {ct})": {
       "args": [
@@ -3884,6 +3964,7 @@
         "key"
       ]
     },
+    "static rules flag fork bombs, rm -rf variants and disk-wiping commands in tool_use calls; off = no rule scan": {},
     "status": {},
     "status blocks": {},
     "status {status}": {
@@ -4026,6 +4107,11 @@
     "the diagram is read-only": {},
     "the endpoint is empty (run newgate config join <endpoint> first)": {},
     "the endpoint your keys belong to; OpenAI-compatible gateways (newapi, one-api, DeepSeek, GLM …) all work": {},
+    "the enhanced safety settings in this request are not readable: {err}": {
+      "args": [
+        "err"
+      ]
+    },
     "the entry ledger: every `newgate`/`claude` invocation is claimed here": {},
     "the envelope claims to be the {got} channel, but {want} was expected": {
       "args": [
@@ -4468,6 +4554,7 @@
       ]
     },
     "timeout": {},
+    "timeout must be a positive number of milliseconds": {},
     "toggle one point:   newgate plugin <module>.<path> on|off [5m|forever]": {},
     "toggle the whole module: newgate plugin {name} off": {
       "args": [
@@ -4556,6 +4643,11 @@
     "unknown fingerprint api {api} (use auto, responses, chat_completions or messages)": {
       "args": [
         "api"
+      ]
+    },
+    "unknown safety subcommand {sub} (try: newgate safety rules on|off, newgate safety llm on|off)": {
+      "args": [
+        "sub"
       ]
     },
     "unknown self-update subcommand {sub} (git, release, rollback)": {
@@ -4652,6 +4744,12 @@
     "usage: newgate profile kv <name> [--write]": {},
     "usage: newgate profile kv|history|restore <name>": {},
     "usage: newgate profile restore <name> [version]": {},
+    "usage: newgate safety extra add <name> <regex>": {},
+    "usage: newgate safety extra add <name> <regex> | remove <name>": {},
+    "usage: newgate safety extra remove <name>": {},
+    "usage: newgate safety llm on|off": {},
+    "usage: newgate safety rule <name> on|off": {},
+    "usage: newgate safety rules on|off": {},
     "usage: newgate tunnel add <id> --host <host> [--user u] [--port 22] [--remote-port 8899] [--local-port 0] [--identity path] [--persistent] [--host-key strict|accept-new]": {},
     "usage: newgate tunnel rm <id>": {},
     "usage: newgate tunnel {verb} <id>": {

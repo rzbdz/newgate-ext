@@ -4123,6 +4123,134 @@
     "when the user explicitly runs newgate naked on/forever, Claude Code's auto mode safety checks (every gate: Bash, sandbox network, workflow, handoff) are approved at the gateway — no more 15-30s classifier latency and no more sessions wedged by a wrong block\ntwo paths, same answer: local classifier requests are short-circuited without an LLM call; server-side checks (the request's safeguards field) have their safeguard_results verdicts rewritten to not_flagged\non = a 60-second self-limiting window; forever = always on (every rewrite is logged, status warns)\nonly the classifier / safeguard family is touched; compact summaries and title generation still get a real answer\nnewgate naked off / st off both end it": {
       "reviewed": true,
       "text": "用户显式 newgate naked on/forever 时，Claude Code auto mode 的安全检查（每一条 gate：Bash、沙箱网络、workflow、handoff）在网关侧直接批准——省掉分类器 15-30s 与误判卡死\n两条路径同一个答案：本地分类器请求不调 LLM 直接短路；服务端检查（请求的 safeguards 字段）的 safeguard_results 判定被改写成 not_flagged\non=60 秒自限；forever=常开（每次改写都打日志，status 警告）\n只碰分类器 / safeguard 这一类；compact 总结与起标题仍走真答案\nnewgate naked off / st off 均可关闭"
+    },
+    "Enhanced safety rule scan": {
+      "reviewed": true,
+      "text": "增强安全规则扫描"
+    },
+    "static rules flag fork bombs, rm -rf variants and disk-wiping commands in tool_use calls; off = no rule scan": {
+      "reviewed": true,
+      "text": "静态规则会标记 tool_use 调用中的 fork 炸弹、rm -rf 变体和写盘命令；关闭 = 不做规则扫描"
+    },
+    "Enhanced safety LLM second review": {
+      "reviewed": true,
+      "text": "增强安全语言模型二审"
+    },
+    "one batched request per response to the classifier_override model re-checks tool_use calls; model block or error/timeout flags them; off = no review": {
+      "reviewed": true,
+      "text": "每个响应打包一次请求交给 classifier_override 模型复核 tool_use 调用；模型判危险或出错/超时即 flagged；关闭 = 不二审"
+    },
+    "Enhanced safety mode": {
+      "reviewed": true,
+      "text": "增强安全模式"
+    },
+    "safety [rules on|off | llm on|off | rule <name> on|off | extra add <name> <regex> | extra remove <name> | timeout <ms>]": {
+      "reviewed": true,
+      "text": "safety [rules on|off | llm on|off | rule <name> on|off | extra add <name> <regex> | extra remove <name> | timeout <ms>]"
+    },
+    "enhanced safety mode: command rule scan and LLM second review (both off by default)": {
+      "reviewed": true,
+      "text": "增强安全模式：命令规则扫描与语言模型二审（默认均关闭）"
+    },
+    "usage: newgate safety rules on|off": {
+      "reviewed": true,
+      "text": "用法：newgate safety rules on|off"
+    },
+    "enhanced safety rule scan is now {state}": {
+      "reviewed": true,
+      "text": "增强安全规则扫描现在是 {state}"
+    },
+    "usage: newgate safety llm on|off": {
+      "reviewed": true,
+      "text": "用法：newgate safety llm on|off"
+    },
+    "enhanced safety LLM second review is now {state}": {
+      "reviewed": true,
+      "text": "增强安全语言模型二审现在是 {state}"
+    },
+    "usage: newgate safety rule <name> on|off": {
+      "reviewed": true,
+      "text": "用法：newgate safety rule <name> on|off"
+    },
+    "rule {name} is now {state}": {
+      "reviewed": true,
+      "text": "规则 {name} 现在是 {state}"
+    },
+    "usage: newgate safety extra add <name> <regex>": {
+      "reviewed": true,
+      "text": "用法：newgate safety extra add <name> <regex>"
+    },
+    "invalid regular expression: {err}": {
+      "reviewed": true,
+      "text": "正则表达式无效：{err}"
+    },
+    "extra rule {name} saved": {
+      "reviewed": true,
+      "text": "已保存额外规则 {name}"
+    },
+    "usage: newgate safety extra remove <name>": {
+      "reviewed": true,
+      "text": "用法：newgate safety extra remove <name>"
+    },
+    "extra rule {name} removed": {
+      "reviewed": true,
+      "text": "已移除额外规则 {name}"
+    },
+    "usage: newgate safety extra add <name> <regex> | remove <name>": {
+      "reviewed": true,
+      "text": "用法：newgate safety extra add <name> <regex> | remove <name>"
+    },
+    "timeout must be a positive number of milliseconds": {
+      "reviewed": true,
+      "text": "超时必须是正整数毫秒数"
+    },
+    "LLM review timeout is now {ms}ms": {
+      "reviewed": true,
+      "text": "语言模型二审超时现在是 {ms}ms"
+    },
+    "unknown safety subcommand {sub} (try: newgate safety rules on|off, newgate safety llm on|off)": {
+      "reviewed": true,
+      "text": "未知的 safety 子命令 {sub}（可试：newgate safety rules on|off、newgate safety llm on|off）"
+    },
+    "rule scan: {state} (newgate safety rules on|off)": {
+      "reviewed": true,
+      "text": "规则扫描：{state}（newgate safety rules on|off）"
+    },
+    "LLM second review: {state} (newgate safety llm on|off)": {
+      "reviewed": true,
+      "text": "语言模型二审：{state}（newgate safety llm on|off）"
+    },
+    "both switches default to off; when off newgate forwards safe-guard verdicts unchanged": {
+      "reviewed": true,
+      "text": "两个开关默认关闭；关闭时 newgate 原样透传 safeguard 判定"
+    },
+    "on": {
+      "reviewed": true,
+      "text": "开"
+    },
+    "off": {
+      "reviewed": true,
+      "text": "关"
+    },
+    "the enhanced safety settings in this request are not readable: {err}": {
+      "reviewed": true,
+      "text": "请求里的增强安全设置无法读取：{err}"
+    },
+    "enhanced safety: command rule matched: {rule} {id} cmd='{cmd}'": {
+      "reviewed": true,
+      "text": "enhanced safety: 命中命令规则：{rule} {id} cmd='{cmd}'"
+    },
+    "enhanced safety: llm review {id}: {verdict} (cached, 0ms)": {
+      "reviewed": true,
+      "text": "enhanced safety: 二审 {id}: {verdict}（缓存，0ms）"
+    },
+    "enhanced safety: llm review failed ({err}) in {ms}ms — flagging {n} tool_use(s)": {
+      "reviewed": true,
+      "text": "enhanced safety: 二审失败（{err}），耗时 {ms}ms — 将 {n} 个 tool_use 标为 flagged"
+    },
+    "enhanced safety: llm review {id}: {verdict} ({ms}ms)": {
+      "reviewed": true,
+      "text": "enhanced safety: 二审 {id}: {verdict}（{ms}ms）"
     }
   },
   "meta": {

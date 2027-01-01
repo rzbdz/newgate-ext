@@ -83,6 +83,62 @@ func classifierConcept() view.Concept {
 	}
 }
 
+// safetyConcept is the web-UI card of enhanced safety mode: two independent
+// switches, both off by default. It reads the persisted config (state.json)
+// and writes it back through applySafety, the same field the CLI touches.
+func safetyConcept() view.Concept {
+	st := store.LoadState()
+	cfg := ParseEnhancedSafetyConfig(st.ModuleConfig[EnhancedSafetyConfigKey])
+	items := []clToggle{
+		{
+			ID: "rules", Label: i18n.T("Enhanced safety rule scan", nil), Kind: "bool",
+			On:  cfg.Rules,
+			Why: i18n.T("static rules flag fork bombs, rm -rf variants and disk-wiping commands in tool_use calls; off = no rule scan", nil),
+		},
+		{
+			ID: "llm_review", Label: i18n.T("Enhanced safety LLM second review", nil), Kind: "bool",
+			On:  cfg.LLMReview,
+			Why: i18n.T("one batched request per response to the classifier_override model re-checks tool_use calls; model block or error/timeout flags them; off = no review", nil),
+		},
+	}
+	return view.Concept{
+		ID: "claudecode.safety", Kind: view.KindToggles,
+		Title:  i18n.T("Enhanced safety mode", nil),
+		Data:   clData{File: "state.json", Items: items},
+		Live:   true,
+		Apply:  applySafety,
+		Locked: lockReason(),
+	}
+}
+
+// applySafety writes the two enhanced-safety switches.
+func applySafety(edit json.RawMessage, _ string) (string, error) {
+	var patch map[string]bool
+	if err := json.Unmarshal(edit, &patch); err != nil {
+		return "", i18n.Ef(err, "the enhanced safety settings in this request are not readable: {err}", i18n.A{"err": err})
+	}
+	s := store.LoadState()
+	cfg := ParseEnhancedSafetyConfig(s.ModuleConfig[EnhancedSafetyConfigKey])
+	if v, ok := patch["rules"]; ok {
+		cfg.Rules = v
+	}
+	if v, ok := patch["llm_review"]; ok {
+		cfg.LLMReview = v
+	}
+	raw, err := cfg.Marshal()
+	if err != nil {
+		return "", err
+	}
+	if s.ModuleConfig == nil {
+		s.ModuleConfig = map[string][]byte{}
+	}
+	s.ModuleConfig[EnhancedSafetyConfigKey] = raw
+	if err := store.SaveState(s); err != nil {
+		return "", err
+	}
+	return "", nil
+}
+
 // The shapes of clToggle / clData live in the contract package (`lib/view`'s ToggleItem /
 // Toggles): the shape is **Kind's business**, and Kind is defined there. This module once had
 // its own copy (a third one), removed 2026-09-21 -- keeping it means adding a field requires

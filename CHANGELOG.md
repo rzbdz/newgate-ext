@@ -14,6 +14,57 @@ finished release.
 
 Nothing yet.
 
+## [0.11.6] - 2027-01-02
+
+### Added
+
+- **Enhanced safety mode (增强安全模式) for Claude Code auto mode — two independent
+  switches, both off by default, in the `claudecode` module.** Stored in `state.json`
+  under `enhanced_safety` (same mechanism as `classifier_naked` /
+  `classifier_override`), configurable with `newgate safety` and the web card
+  "Enhanced safety mode". With both switches off (and naked off) the response hook is
+  not claimed at all: behavior is byte-identical to 0.11.5.
+  - `rules` (default off) — static command rule scan of `tool_use` commands (Bash
+    `input.command` and other shell-executing tools), pure rules, no LLM, no new
+    dependencies. Built-in rules: `fork-bomb` (shell function fork bombs with arbitrary
+    names/whitespace, perl/python/ruby/node fork loops), `rm-rf` (any flag
+    combination/order, `--recursive --force`, `/bin/rm`, `busybox rm`, sudo/env/xargs
+    wrappers, quotes/backslash/`$IFS`/simple variables/`$(…)`/backticks/`sh -c`/`eval`/
+    `find -exec`; recursive+force always hits regardless of target, plain `rm -f` /
+    `rm -r` do not), `mkfs`, `dd-disk` (`of=/dev/sd*` etc.), `redirect-disk`
+    (`> /dev/sd*` etc.), `chmod-root-recursive` (`chmod -R 777 /`). Rules can be
+    disabled individually (`newgate safety rule <name> off`, `disabled_rules`) and extra
+    regex rules added (`newgate safety extra add <name> <regex>`, `extra_rules`). A hit
+    rewrites that tool_use verdict to `evaluated / flagged` (the user is asked; `-p`
+    denies) regardless of the upstream verdict and even with naked on, and logs
+    `enhanced safety: command rule matched: <rule> <tool_use_id> cmd='…'`.
+  - `llm_review` (default off) — LLM second review of the response's tool_use blocks
+    through the existing local gateway forwarding path (`/a/claude/v1/messages`, routed
+    by `claude-bg` to `classifier_override`, e.g. `smt-deepseek/deepseek-flash`, or the
+    light tier; thinking disabled; no new dependency). ALL tool_use blocks of one
+    response go in ONE batched request that returns per-id verdicts (one request per
+    response). Model block → `evaluated / flagged`; model safe → keep the upstream
+    verdict; an upstream `flagged` is never rewritten back to `not_flagged` (naked
+    cannot bypass); timeout/error/unparseable/missing id → conservative `flagged`. Each
+    tool_use id is judged at most once (in-process cache). Logs per-id verdict with
+    latency (ms): `enhanced safety: llm review <id>: <flagged|safe> (<ms>ms)`. Timeout
+    configurable with `newgate safety timeout <ms>` (default 8000).
+  - CLI: `newgate safety [rules on|off | llm on|off | rule <name> on|off | extra … |
+    timeout <ms>]`; web card `claudecode.safety`; state field registered via
+    confighook. Docs: `docs/05-gateway.md` §4 and `docs/11-troubleshooting.md` §14.
+- Tests: rule matcher unit tests (fork-bomb/rm-rf/mkfs/dd/redirect/chmod variants,
+  obfuscations, normal commands, per-rule disable and extra regex rules), egress matrix
+  tests (streaming/non-streaming/no upstream verdict/naked × rules × LLM review,
+  timeout/error conservative flag, batched single request, per-id once cache, upstream
+  flagged preserved, naked cannot bypass), forward integration tests through the local
+  proxy review path, and real Claude Code 2.1.358 + fake-upstream e2e verification.
+
+### Fixed
+
+- `slots_test.go` now isolates `HOME` and `NVM_DIR` when asserting the "client not
+  installed" card lock, so the test no longer fails on a machine where Claude Code is
+  installed under the per-user package-manager directories.
+
 ## [0.11.5] - 2027-01-02
 
 ### Added

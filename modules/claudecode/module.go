@@ -88,6 +88,11 @@ func New() modules.Component {
 				return err
 			}
 			releases = append(releases, release)
+			release, err = config.RegisterStateField("claudecode", EnhancedSafetyConfigKey)
+			if err != nil {
+				return err
+			}
+			releases = append(releases, release)
 			release, err = config.RegisterStateField("claudecode", WebSearchOverrideKey)
 			if err != nil {
 				return err
@@ -142,7 +147,7 @@ func New() modules.Component {
 						In(func() string { return i18n.T("Clients", nil) }).
 						Of(viewapi.FieldClients),
 					func() ([]viewapi.Concept, error) {
-						return []viewapi.Concept{classifierConcept(), webSearchConcept(), slotsConcept()}, nil
+						return []viewapi.Concept{classifierConcept(), safetyConcept(), webSearchConcept(), slotsConcept()}, nil
 					})
 				if err != nil {
 					return err
@@ -162,6 +167,11 @@ func New() modules.Component {
 			}
 			releases = append(releases, release)
 			release, err = cli.RegisterCommand(webSearchCommand{})
+			if err != nil {
+				return err
+			}
+			releases = append(releases, release)
+			release, err = cli.RegisterCommand(safetyCommand{})
 			if err != nil {
 				return err
 			}

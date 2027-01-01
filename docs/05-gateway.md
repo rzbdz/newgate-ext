@@ -272,6 +272,74 @@ identity 编码（避免压缩响应无法解析）；改写事件由转发层�
 命令行的 `forever` 也一样会打日志、上 status）。自限窗口 + 永久的可见性，
 是「方便」和「忘了它开着」之间的平衡点。
 
+### 增强安全模式（enhanced safety mode）
+
+`claudecode` 模组里的可开关安全兜底，**两个独立开关，默认都关**。关闭时网关不认领
+响应，行为与 0.11.5 完全一致（纯透传）。配置在 `state.json` 的 `enhanced_safety`
+字段（与 `classifier_naked` / `classifier_override` 同机制），可用 CLI
+`newgate safety ...` 或网页「Enhanced safety mode」卡片读写：
+
+| 开关 | 配置键 | CLI | 默认 |
+| --- | --- | --- | --- |
+| 静态命令规则扫描 | `rules` | `newgate safety rules on\|off` | off |
+| 语言模型二审 | `llm_review` | `newgate safety llm on\|off` | off |
+
+只对 Claude Code 的 auto mode 请求（主请求带 `safeguards: dangerous_tool_use`）的
+响应生效，流式（`message_delta.safeguard_results`）和非流式（响应顶层
+`safeguard_results`）都覆盖；上游没回判定、判定缺失、上游判 `flagged` 都照常处理；
+未知 safeguard 类型不动。
+
+**规则扫描（`rules`）**：纯静态规则、无 LLM、无外部依赖，扫描响应里 `tool_use` 的
+命令（主要是 Bash 的 `input.command`，其他带 `command` 字段的 shell 工具也扫）。
+处理引号/反斜杠/`$IFS`/简单变量赋值/`$(...)` 反引号/`sh -c`/`eval`/`find -exec`、
+`sudo`/`env`/`busybox`/`xargs` 等包装。默认规则：
+
+- `fork-bomb`：shell 函数 fork 炸弹（任意函数名、空白/换行变体，如 `:(){ :|:& };:`）
+  以及 perl/python/ruby/node 单行 fork 循环；
+- `rm-rf`：任意参数组合/顺序（`-rf`、`-fr`、`-Rf`、`-r -f`、`--recursive --force`、
+  `--no-preserve-root`）、路径前缀（`/bin/rm`、`busybox rm`），只要同时递归+强制就
+  命中（不看目标路径）；普通 `rm -f`、`rm -r` 不命中；
+- `mkfs`：`mkfs` / `mkfs.ext4` 等；
+- `dd-disk`：`dd ... of=/dev/sd*`（sd/hd/vd/xvd/nvme/mmcblk/disk/rdisk/md）；
+- `redirect-disk`：`> /dev/sd*` 等写盘重定向（`/dev/null` 不受影响）；
+- `chmod-root-recursive`：`chmod -R 777 /`（及 `o+w` / `a+w` 等）。
+
+每条规则可单独关：`newgate safety rule <name> off|on`（写入 `disabled_rules`）；
+可加自己的正则规则：`newgate safety extra add <name> <regex>`（写入 `extra_rules`，
+也受 `disabled_rules` 控制）；非法正则在运行期被忽略，不影响其他规则。
+命中规则时把该 `tool_use` 的判定写成 `{"type":"evaluated","outcome":"flagged"}`
+（Claude Code 会问用户，`-p` 下拒绝执行），并打日志：
+`enhanced safety: command rule matched: <rule> <tool_use_id> cmd='<截断命令>'`。
+
+**语言模型二审（`llm_review`）**：对响应里所有 `tool_use` 独立复核，**一次响应里的
+全部 tool_use 打包成一次请求**（`/a/claude/v1/messages` 本机回环，走网关现有转发
+路径；`claude-bg` 按 security-monitor 标记把它路由到 `classifier_override` 模型
+（如 `smt-deepseek/deepseek-flash`），没配则走 light tier；请求里强制
+`thinking: {"type":"disabled"}`、`stream:false`，要最短 JSON 答案）。模型判
+block → 该 `tool_use` 改写成 `flagged`；判 safe → 保留上游判定；**补丁只往上加**：
+上游已经 `flagged` 的不会被改回 `not_flagged`（naked 开着也一样）；
+超时/报错/响应无法解析/缺某个 id → 该批 tool_use 一律保守写成 `flagged`。
+可换模型：改 `classifier_override`（`newgate tui` 或 `state.json`）；超时默认 8s，
+用 `newgate safety timeout <ms>` 调。同一 `tool_use` id 只判一次（进程内缓存）。
+日志按 tool_use 记：
+`enhanced safety: llm review <id>: <flagged|safe> (<ms>ms)`（批量耗时）以及失败时的
+`enhanced safety: llm review failed (<err>) in <ms>ms — flagging <n> tool_use(s)`。
+内部二审请求带 `metadata.user_id = newgate-enhanced-safety-review`，naked 的
+`Respond` 不短路它（naked 不能绕过二审）。
+
+**与 naked 的关系**：
+
+- 两个开关都关、naked 关 → 不认领响应，0.11.5 透传行为；
+- 两个开关都关、naked 开 → 保持 0.11.5 的 naked 语义（全部改成 `not_flagged`）；
+- `rules` 开：命中规则的 `tool_use` 无论 naked 与否都 `flagged`；未命中按 naked 语义
+  （naked 开→`not_flagged`，naked 关→保留上游判定/缺省补 `not_flagged`）；
+- `llm_review` 开：二审 block/超时/报错→`flagged`；safe→保留上游判定（含上游
+  `flagged`，不会被 naked 改回）；naked 不能绕过。
+
+**风险说明**：规则是静态安全网，只覆盖已知危险模式（混淆手法无法穷尽，也可能误报
+正常命令）；二审会增加主流程延迟（每个响应一次往返，受二审模型速度与 timeout 约束）
+且依赖二审模型本身（换模型见 `classifier_override`）。两个开关默认关闭，需要时再开。
+
 ## 5. 观测与取证
 
 Metrics 统计请求、链失败、failover、插件改写和 count_tokens 路径。上游 4xx 会
