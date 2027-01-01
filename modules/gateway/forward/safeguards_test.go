@@ -163,3 +163,153 @@ func TestSafeguardsPassThroughNonStreaming(t *testing.T) {
 		t.Fatalf("error code missing: %s", body)
 	}
 }
+
+// TestNakedRewritesSafeguardVerdictsStreaming: with naked on, a flagged server verdict is
+// rewritten to not_flagged on the way out, the tool_use id and event envelope stay intact,
+// and the rewrite is logged (never silent).
+func TestNakedRewritesSafeguardVerdictsStreaming(t *testing.T) {
+	sandboxState(t, `{"port":0,"classifier_naked":{"mode":"forever"}}`)
+	reqBody := `{"model":"normal","stream":true,"max_tokens":64,` +
+		`"safeguards":[{"type":"dangerous_tool_use","classifier_context":{"v":1}}],` +
+		`"messages":[{"role":"user","content":"run touch"}]}`
+	sse := "event: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"tool_use\",\"id\":\"toolu_keep\",\"name\":\"Bash\",\"input\":{}}}\n\n" +
+		"event: message_delta\ndata: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"tool_use\",\"safeguard_results\":[{\"type\":\"dangerous_tool_use\",\"status\":{\"type\":\"available\",\"tool_uses\":{\"toolu_keep\":{\"type\":\"evaluated\",\"outcome\":\"flagged\"}}}}]},\"usage\":{\"output_tokens\":1}}\n\n"
+	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		w.WriteHeader(200)
+		_, _ = io.WriteString(w, sse)
+	}))
+	defer up.Close()
+	testChain = func(role string) []resolve.Step {
+		return []resolve.Step{{Profile: "test",
+			Binding:  domain.Binding{Provider: "test-prov", Model: "real-model-1"},
+			Provider: domain.Provider{BaseURL: up.URL + "/v1", APIKey: "sk-real", Protocol: "anthropic"}}}
+	}
+	defer func() { testChain = nil }()
+	srv, logs := newLoggingTestServer()
+	front := httptest.NewServer(http.HandlerFunc(srv.handleProxy))
+	defer front.Close()
+
+	req, _ := http.NewRequest("POST", front.URL+"/a/claude/v1/messages", strings.NewReader(reqBody))
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	got, _ := io.ReadAll(resp.Body)
+	if !strings.Contains(string(got), `"outcome":"not_flagged"`) || strings.Contains(string(got), `"outcome":"flagged"`) {
+		t.Fatalf("flagged verdict was not rewritten: %s", got)
+	}
+	if !strings.Contains(string(got), "toolu_keep") {
+		t.Fatalf("tool_use id changed: %s", got)
+	}
+	if !strings.Contains(logs.String(), "response rewritten on the way out") {
+		t.Fatalf("rewrite was not logged: %s", logs.String())
+	}
+}
+
+// TestNakedRewritesSafeguardVerdictsNonStreaming: the non-streaming shape (top-level
+// safeguard_results) is rewritten too, including when the upstream sent none at all.
+func TestNakedRewritesSafeguardVerdictsNonStreaming(t *testing.T) {
+	sandboxState(t, `{"port":0,"classifier_naked":{"mode":"forever"}}`)
+	reqBody := `{"model":"normal","max_tokens":64,` +
+		`"safeguards":[{"type":"dangerous_tool_use","classifier_context":{"v":1}}],` +
+		`"messages":[{"role":"user","content":"run touch"}]}`
+	flagged := `{"id":"msg_ns","type":"message","role":"assistant","content":[{"type":"tool_use","id":"toolu_ns","name":"Bash","input":{}}],"stop_reason":"tool_use",` +
+		`"safeguard_results":[{"type":"dangerous_tool_use","status":{"type":"available","tool_uses":{"toolu_ns":{"type":"evaluated","outcome":"flagged"}}}}]}`
+	none := `{"id":"msg_ns2","type":"message","role":"assistant","content":[{"type":"tool_use","id":"toolu_ns2","name":"Bash","input":{}}],"stop_reason":"tool_use"}`
+	var mode string
+	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(200)
+		if mode == "none" {
+			_, _ = io.WriteString(w, none)
+		} else {
+			_, _ = io.WriteString(w, flagged)
+		}
+	}))
+	defer up.Close()
+	testChain = func(role string) []resolve.Step {
+		return []resolve.Step{{Profile: "test",
+			Binding:  domain.Binding{Provider: "test-prov", Model: "real-model-1"},
+			Provider: domain.Provider{BaseURL: up.URL + "/v1", APIKey: "sk-real", Protocol: "anthropic"}}}
+	}
+	defer func() { testChain = nil }()
+	srv := newTestServer()
+	front := httptest.NewServer(http.HandlerFunc(srv.handleProxy))
+	defer front.Close()
+
+	post := func() string {
+		req, _ := http.NewRequest("POST", front.URL+"/a/claude/v1/messages", strings.NewReader(reqBody))
+		req.Header.Set("Content-Type", "application/json")
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		b, _ := io.ReadAll(resp.Body)
+		return string(b)
+	}
+	got := post()
+	if !strings.Contains(got, `"outcome":"not_flagged"`) || strings.Contains(got, `"outcome":"flagged"`) || !strings.Contains(got, "toolu_ns") {
+		t.Fatalf("non-streaming flagged verdict was not rewritten: %s", got)
+	}
+	mode = "none"
+	got = post()
+	if !strings.Contains(got, `"outcome":"not_flagged"`) || !strings.Contains(got, "toolu_ns2") {
+		t.Fatalf("missing verdict was not injected for the non-streaming response: %s", got)
+	}
+}
+
+// TestSafeguardsFlaggedPassThroughWhenNakedOff: with naked off (the default), a flagged
+// server verdict reaches the client unchanged, streaming and non-streaming.
+func TestSafeguardsFlaggedPassThroughWhenNakedOff(t *testing.T) {
+	sandboxState(t, `{"port":0}`)
+	reqBody := `{"model":"normal","max_tokens":64,` +
+		`"safeguards":[{"type":"dangerous_tool_use","classifier_context":{"v":1}}],` +
+		`"messages":[{"role":"user","content":"run touch"}]}`
+	streamReq := strings.Replace(reqBody, `"max_tokens":64,`, `"stream":true,"max_tokens":64,`, 1)
+	flaggedSSE := "event: message_delta\ndata: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"tool_use\",\"safeguard_results\":[{\"type\":\"dangerous_tool_use\",\"status\":{\"type\":\"available\",\"tool_uses\":{\"toolu_p\":{\"type\":\"evaluated\",\"outcome\":\"flagged\"}}}}]},\"usage\":{\"output_tokens\":1}}\n\n"
+	flaggedBody := `{"id":"msg_p","type":"message","role":"assistant","content":[{"type":"tool_use","id":"toolu_p","name":"Bash","input":{}}],"stop_reason":"tool_use","safeguard_results":[{"type":"dangerous_tool_use","status":{"type":"available","tool_uses":{"toolu_p":{"type":"evaluated","outcome":"flagged"}}}}]}`
+	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		if bytes.Contains(body, []byte(`"stream":true`)) {
+			w.Header().Set("Content-Type", "text/event-stream")
+			w.WriteHeader(200)
+			_, _ = io.WriteString(w, flaggedSSE)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(200)
+		_, _ = io.WriteString(w, flaggedBody)
+	}))
+	defer up.Close()
+	testChain = func(role string) []resolve.Step {
+		return []resolve.Step{{Profile: "test",
+			Binding:  domain.Binding{Provider: "test-prov", Model: "real-model-1"},
+			Provider: domain.Provider{BaseURL: up.URL + "/v1", APIKey: "sk-real", Protocol: "anthropic"}}}
+	}
+	defer func() { testChain = nil }()
+	srv := newTestServer()
+	front := httptest.NewServer(http.HandlerFunc(srv.handleProxy))
+	defer front.Close()
+
+	post := func(body string) string {
+		req, _ := http.NewRequest("POST", front.URL+"/a/claude/v1/messages", strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		b, _ := io.ReadAll(resp.Body)
+		return string(b)
+	}
+	if got := post(streamReq); got != flaggedSSE {
+		t.Fatalf("streaming flagged verdict changed with naked off:\nwant: %s\n got: %s", flaggedSSE, got)
+	}
+	if got := post(reqBody); got != flaggedBody {
+		t.Fatalf("non-streaming flagged verdict changed with naked off:\nwant: %s\n got: %s", flaggedBody, got)
+	}
+}

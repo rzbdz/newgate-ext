@@ -250,13 +250,17 @@ auto mode 安全检查的插件）。它只在用户显式打开时生效，而�
 security-monitor 标记，别的客户端、流式请求、非分类器后台调用一律放行。
 
 Claude Code 2.1.358 起 auto mode 的安全检查走**服务端**（主请求带顶层 `safeguards`
-字段、响应在最终 `message_delta` 里回 `safeguard_results`，本地分类器只是回退路径，
-2027-02-16 18:00 UTC 起连回退都不再发）。裸奔在服务端这条路上同样生效：通过
-`Egressor` 认领带 `safeguards` 的流式响应，把 `safeguard_results` 里每个
-`dangerous_tool_use` 判定改写成 `{"type":"evaluated","outcome":"not_flagged"}`（上游没回
-`safeguard_results` 时补上一份），tool_use ID 保持原样。改写事件由转发层记一行
+字段、响应在最终 `message_delta` 里回 `safeguard_results`，非流式在响应顶层，本地分类器
+只是回退路径，2027-02-16 18:00 UTC 起连回退都不再发）。裸奔在服务端这条路上同样生效：
+通过 `Egressor` 认领带 `dangerous_tool_use` safeguard 的响应（流式逐事件、非流式整段
+JSON 都覆盖），把 `safeguard_results` 里每个 `dangerous_tool_use` 判定改写成
+`{"type":"evaluated","outcome":"not_flagged"}`；上游没回 `safeguard_results`（非 Claude
+上游从不回）、回了但缺 tool_use、或状态不是 `available` 时补全/补上一份，tool_use ID
+保持原样；未知 safeguard 类型不动。改写时上游 `Content-Length` 不转发、请求头改要
+identity 编码（避免压缩响应无法解析）；改写事件由转发层记一行
 `response rewritten on the way out (N event)` 日志。`claude-bg` 则对带 `safeguards`
-的请求体不做 thinking 注入，保证请求原样到达上游。
+的请求体不做 thinking 注入，保证请求原样到达上游。旧客户端（仍发本地分类器请求、不带
+`safeguards`）继续走 `Respond` 短路，两条路径按请求形态区分、互不影响。
 
 响应头和日志都留痕：`X-Newgate-Route: naked:<插件名>`，日志打一行由插件自己写
 的说明（`special.NoteProvider`）——热路径不去猜「这次判决意味着什么」，只负责

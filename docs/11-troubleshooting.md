@@ -351,4 +351,5 @@ newgate 默认就是纯字节转发：只改写顶层 `model` 字段，`anthropi
 3. `/status` 的 **Auto mode server** 行为 `Enabled` 表示服务端检查已生效；
 4. `classifier_override` 只影响本地回退分类器（`claude-bg` 路由），不改变服务端检查；
 5. 打开 `newgate naked` 时，服务端判定会被改写成 `not_flagged`（见 `docs/05-gateway.md`
-   §4 短路），日志里会有 `response rewritten on the way out`。
+   §4 短路），上游没回判定时也会补一份；流式与非流式都覆盖，日志里会有
+   `response rewritten on the way out`。

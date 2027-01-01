@@ -27,13 +27,18 @@ Nothing yet.
   top-level `model` field is rewritten; headers, `metadata.user_id`, SSE events,
   `tool_use` IDs and 4xx bodies pass through unchanged) — tests now pin that contract,
   including `auto_mode_gateway_check_retired` 400s.
-- **`newgate naked` now also approves server-side auto mode verdicts.** Previously naked
-  only short-circuited Claude Code's local classifier fallback requests; once the
-  upstream runs the server-side check (or after 2027-02-16, when the local fallback
-  ends), naked stopped approving anything. With naked on, streaming responses to
-  requests carrying `safeguards` have every `dangerous_tool_use` verdict rewritten to
-  `evaluated / not_flagged` (and a verdict is added when the upstream returned none);
-  each rewritten response is logged as `response rewritten on the way out`.
+- **`newgate naked` now also approves server-side auto mode verdicts, streaming and
+  non-streaming.** Previously naked only short-circuited Claude Code's local classifier
+  fallback requests; once the upstream runs the server-side check (or after 2027-02-16,
+  when the local fallback ends), naked stopped approving anything. With naked on,
+  responses to requests carrying a `dangerous_tool_use` safeguard have every verdict
+  rewritten to `evaluated / not_flagged`; missing verdicts, missing tool uses and
+  non-`available` statuses are completed with a full verdict (non-Claude upstreams never
+  return `safeguard_results`), unknown safeguard types are left alone, tool_use IDs stay
+  unchanged, and old clients without `safeguards` keep using the local-classifier
+  short-circuit. When egress is claimed the upstream's `Content-Length` is dropped and
+  identity encoding is requested so the response can be parsed; each rewrite is logged as
+  `response rewritten on the way out`.
 - Docs: `docs/05-gateway.md` §4, `docs/08-operations.md` §3 and a new
   `docs/11-troubleshooting.md` §14 describe the gateway pass-through requirements and
   how naked behaves on the server-side path.

@@ -1479,6 +1479,12 @@ func (s *Server) handleProxy(w http.ResponseWriter, r *http.Request) {
 		copyHeaders(req.Header, r.Header)
 		req.Header.Set("Content-Type", "application/json")
 		req.Header.Del("Content-Length")
+		if egress != nil {
+			// A claimed egress parses the response body (SSE events or the JSON document). A
+			// compressed body cannot be read without a decompressor, so ask for identity: a
+			// naked rewrite must not silently stop working because the client offered gzip/br.
+			req.Header.Set("Accept-Encoding", "identity")
+		}
 		setAuth(req.Header, a.Provider)
 		// The native Gemini API authenticates with `x-goog-api-key`, but aggregate gateways
 		// usually accept either. Send both on a Gemini-dialect call: the Authorization header
@@ -1682,6 +1688,11 @@ func (s *Server) handleProxy(w http.ResponseWriter, r *http.Request) {
 			if respHopHeaders[http.CanonicalHeaderKey(k)] {
 				continue // Transfer-Encoding / Connection are managed by Go's own server
 			}
+			// A claimed egress may change the body length (a rewritten event or JSON body), so
+			// the upstream's Content-Length cannot be passed through; Go re-frames the response.
+			if egress != nil && http.CanonicalHeaderKey(k) == "Content-Length" {
+				continue
+			}
 			for _, v := range vs {
 				w.Header().Add(k, v)
 			}
@@ -1720,13 +1731,16 @@ func (s *Server) handleProxy(w http.ResponseWriter, r *http.Request) {
 		var bytesOut int64
 
 		// Is this shot's response claimed (special.ClaimEgress, asked before sending the request)?
-		// Only then split SSE events; otherwise it is the original byte-for-byte fast path.
+		// Only then split SSE events (streaming) or buffer the JSON body (non-streaming);
+		// otherwise it is the original byte-for-byte fast path.
 		egressOn := stream && egress != nil
+		egressNonStream := !stream && egress != nil
 		// Egress rewriting must leave a trail (where "not silent" lands on this path): it changes
 		// **bytes coming back from the upstream**, so the user's copy does not match what the
 		// upstream gave, and only the log can explain why.
 		var egressEvents int
 		var sp *sseSplitter
+		var egressBuf bytes.Buffer
 		writeOut := func(p []byte) error {
 			_, err := w.Write(p)
 			return err
@@ -1734,6 +1748,26 @@ func (s *Server) handleProxy(w http.ResponseWriter, r *http.Request) {
 		if egressOn {
 			sp = newSSESplitter(w, egress, func(orig, out []byte) { egressEvents++ })
 			writeOut = sp.write
+		}
+		if egressNonStream {
+			// A non-streaming response is one JSON document, so the claimer gets the whole body
+			// at EOF. Bounded by the same cap as one SSE event: past it, flush what was buffered
+			// as-is and forward the rest unchanged (fail-open: a too-large body is not rewritten).
+			writeOut = func(p []byte) error {
+				if egressNonStream && egressBuf.Len()+len(p) <= maxSSEEvent {
+					egressBuf.Write(p)
+					return nil
+				}
+				egressNonStream = false
+				if egressBuf.Len() > 0 {
+					if _, err := w.Write(egressBuf.Bytes()); err != nil {
+						return err
+					}
+					egressBuf.Reset()
+				}
+				_, err := w.Write(p)
+				return err
+			}
 		}
 		for {
 			n, rderr := resp.Body.Read(buf)
@@ -1767,6 +1801,22 @@ func (s *Server) handleProxy(w http.ResponseWriter, r *http.Request) {
 							metrics.Default.Inc("client.cancel")
 							s.logf("[proxy] %s", i18n.T("#{req} client disconnected (forwarded {chunks} chunks / {bytes} bytes): {err}",
 								i18n.A{"req": reqID, "chunks": chunks, "bytes": bytesOut, "err": ferr}))
+							return
+						}
+					}
+					if egressNonStream && egressBuf.Len() > 0 {
+						raw := append([]byte(nil), egressBuf.Bytes()...)
+						egressBuf.Reset()
+						out := special.RewriteEvent(egress, raw)
+						if len(out) > 0 {
+							egressEvents++
+						} else {
+							out = raw
+						}
+						if _, werr := w.Write(out); werr != nil {
+							metrics.Default.Inc("client.cancel")
+							s.logf("[proxy] %s", i18n.T("#{req} client disconnected (forwarded {chunks} chunks / {bytes} bytes): {err}",
+								i18n.A{"req": reqID, "chunks": chunks, "bytes": bytesOut, "err": werr}))
 							return
 						}
 					}
@@ -1821,6 +1871,12 @@ func (s *Server) handleProxy(w http.ResponseWriter, r *http.Request) {
 					metrics.Default.Inc("client.cancel")
 					s.logf("[proxy] %s", i18n.T("#{req} client cancelled; upstream cut off (saves the remaining tokens)", i18n.A{"req": reqID}))
 				default:
+					if egressNonStream && egressBuf.Len() > 0 {
+						// The upstream broke mid-way: emit what we buffered as-is, unrewritten.
+						_, _ = w.Write(egressBuf.Bytes())
+						egressBuf.Reset()
+						egressNonStream = false
+					}
 					// The response already started writing to the client and the upstream broke mid-way. No
 					// swap is possible (written bytes cannot be recalled), but this is real availability trouble
 					// -- this used to print one log line, leaving an upstream that breaks mid-stream every time
